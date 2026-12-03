@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import OrderExportButtons from "../../components/admin/OrderExportButtons.jsx";
+
 const API_BASE_URL = import.meta.env.DEV
   ? "http://localhost:8080"
   : "https://foodxpress-fmpb.onrender.com";
@@ -549,26 +551,33 @@ function ManageOrders() {
 
       <div className="container-fluid p-3 p-md-4">
         {/* PAGE HEADING */}
-        <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-          <div>
-            <h3 className="fw-bold mb-1" style={{ color: "#351078" }}>
-              Manage Orders
-            </h3>
+<div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h3 className="fw-bold mb-1" style={{ color: "#351078" }}>
+      Manage Orders
+    </h3>
 
-            <p className="text-muted mb-0">
-              View and monitor all customer orders.
-            </p>
-          </div>
+    <p className="text-muted mb-0">
+      View and monitor all customer orders.
+    </p>
+  </div>
 
-          <button
-            className="btn text-white"
-            style={{ background: "#641bc2" }}
-            onClick={loadOrders}
-            disabled={loading}
-          >
-            {loading ? "Refreshing..." : "Refresh"}
-          </button>
-        </div>
+  <div className="d-flex flex-wrap gap-2 align-items-center">
+    <OrderExportButtons
+      orders={orders}
+      filteredOrders={filteredOrders}
+    />
+
+    <button
+      className="btn text-white"
+      style={{ background: "#641bc2" }}
+      onClick={loadOrders}
+      disabled={loading}
+    >
+      {loading ? "Refreshing..." : "Refresh"}
+    </button>
+  </div>
+</div>
 
         {/* STATISTICS */}
         <div className="row g-3 mb-4">
