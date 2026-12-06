@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.security;
 
 import com.example.FoodXpress_backend.entity.Customer;
@@ -26,13 +27,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.List;
 
-public class JwtAuthenticationFilter
-        extends OncePerRequestFilter {
+public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final Logger log =
-            LoggerFactory.getLogger(
-                    JwtAuthenticationFilter.class
-            );
+            LoggerFactory.getLogger(JwtAuthenticationFilter.class);
 
     private final JwtService jwtService;
     private final CustomerRepository customerRepository;
@@ -49,89 +47,47 @@ public class JwtAuthenticationFilter
     }
 
     @Override
-    protected boolean shouldNotFilter(
-            HttpServletRequest request) {
+    protected boolean shouldNotFilter(HttpServletRequest request) {
 
-        String path =
-                request.getServletPath();
+        String path = request.getServletPath();
+        String method = request.getMethod();
 
-        String method =
-                request.getMethod();
-
-        // Always skip CORS preflight.
         if ("OPTIONS".equalsIgnoreCase(method)) {
             return true;
         }
 
-        /*
-         * Public POST authentication endpoints.
-         */
         if ("POST".equalsIgnoreCase(method)) {
 
-            return path.equals(
-                            "/api/customers/register")
-                    || path.equals(
-                            "/api/customers/login")
-                    || path.equals(
-                            "/api/customers/forgot-password")
-                    || path.equals(
-                            "/api/customers/verify-reset-otp")
-                    || path.equals(
-                            "/api/customers/reset-password")
+            return path.equals("/api/customers/register")
+                    || path.equals("/api/customers/login")
+                    || path.equals("/api/customers/forgot-password")
+                    || path.equals("/api/customers/verify-reset-otp")
+                    || path.equals("/api/customers/reset-password")
 
-                    || path.equals(
-                            "/api/restaurant-owners/register")
-                    || path.equals(
-                            "/api/restaurant-owners/login")
-                    || path.equals(
-                            "/api/restaurant-owners/forgot-password")
-                    || path.equals(
-                            "/api/restaurant-owners/verify-reset-otp")
-                    || path.equals(
-                            "/api/restaurant-owners/reset-password")
+                    || path.equals("/api/restaurant-owners/register")
+                    || path.equals("/api/restaurant-owners/login")
+                    || path.equals("/api/restaurant-owners/forgot-password")
+                    || path.equals("/api/restaurant-owners/verify-reset-otp")
+                    || path.equals("/api/restaurant-owners/reset-password")
 
-                    || path.equals(
-                            "/api/admin/login")
-                    || path.equals(
-                            "/api/admin/forgot-password")
-                    || path.equals(
-                            "/api/admin/verify-reset-otp")
-                    || path.equals(
-                            "/api/admin/reset-password")
+                    || path.equals("/api/admin/login")
+                    || path.equals("/api/admin/forgot-password")
+                    || path.equals("/api/admin/verify-reset-otp")
+                    || path.equals("/api/admin/reset-password")
 
-                    || path.equals(
-                            "/api/delivery-partners/register")
-                    || path.equals(
-                            "/api/delivery-partners/login");
+                    || path.equals("/api/delivery-partners/register")
+                    || path.equals("/api/delivery-partners/login");
         }
 
-        /*
-         * Public GET restaurant endpoints.
-         */
         if ("GET".equalsIgnoreCase(method)) {
 
-            if (path.equals("/api/restaurants")) {
-                return true;
-            }
-
-            if (path.equals("/api/restaurants/cuisines")) {
-                return true;
-            }
-
-            if (path.equals("/api/cuisines")
+            if (path.equals("/api/restaurants")
+                    || path.equals("/api/restaurants/cuisines")
+                    || path.equals("/api/cuisines")
                     || path.startsWith("/api/cuisines/")) {
+
                 return true;
             }
-
-            /*
-             * IMPORTANT:
-             *
-             * /api/restaurants/nearby MUST NOT be skipped.
-             *
-             * It requires the customer's JWT because
-             * the controller needs the authenticated
-             * customer ID.
-             */
         }
 
         return false;
@@ -144,50 +100,27 @@ public class JwtAuthenticationFilter
             FilterChain filterChain)
             throws ServletException, IOException {
 
-        String header =
-                request.getHeader("Authorization");
+        String header = request.getHeader("Authorization");
 
-        /*
-         * No Bearer token.
-         *
-         * We do not immediately return 401 here because
-         * Spring Security will decide whether the endpoint
-         * requires authentication.
-         */
-        if (header == null
-                || !header.startsWith("Bearer ")) {
+        if (header == null || !header.startsWith("Bearer ")) {
 
-            filterChain.doFilter(
-                    request,
-                    response
-            );
-
+            filterChain.doFilter(request, response);
             return;
         }
 
-        String token =
-                header.substring(7);
+        String token = header.substring(7);
 
         Claims claims;
         Long userId;
         String role;
 
-        /*
-         * Validate JWT and extract claims.
-         */
         try {
 
-            claims =
-                    jwtService.extractClaims(token);
+            claims = jwtService.extractClaims(token);
 
-            String subject =
-                    claims.getSubject();
+            String subject = claims.getSubject();
 
-            role =
-                    claims.get(
-                            "role",
-                            String.class
-                    );
+            role = claims.get("role", String.class);
 
             if (subject == null
                     || subject.isBlank()
@@ -199,16 +132,12 @@ public class JwtAuthenticationFilter
                         401,
                         "JWT is missing required claims"
                 );
-
                 return;
             }
 
-            userId =
-                    Long.valueOf(subject);
+            userId = Long.valueOf(subject);
 
-        } catch (
-                JwtException
-                        | IllegalArgumentException exception) {
+        } catch (JwtException | IllegalArgumentException exception) {
 
             SecurityContextHolder.clearContext();
 
@@ -219,7 +148,6 @@ public class JwtAuthenticationFilter
             );
 
             if (!response.isCommitted()) {
-
                 writeError(
                         response,
                         401,
@@ -230,78 +158,56 @@ public class JwtAuthenticationFilter
             return;
         }
 
-        String path =
-                request.getServletPath();
+        String path = request.getServletPath();
+        String method = request.getMethod();
 
-        /*
-         * Determine endpoint types.
-         */
+        // Admin endpoints, including admin review management
         boolean adminEndpoint =
                 path.equals("/api/admin")
-                        || path.startsWith("/api/admin/");
+                        || path.startsWith("/api/admin/")
+                        || path.equals("/api/reviews/admin")
+                        || path.startsWith("/api/reviews/admin/");
 
-        boolean ownerEndpoint =
-                path.equals(
-                        "/api/restaurant-owner/food-items"
-                )
+        // Restaurant review GET endpoints:
+        // /api/reviews/restaurant/{id}
+        // /api/reviews/restaurant/{id}/average
+        // /api/reviews/restaurant/{id}/count
+        boolean restaurantReviewReadEndpoint =
+                "GET".equalsIgnoreCase(method)
+                        && path.matches(
+                                "^/api/reviews/restaurant/\\d+(?:/(?:average|count))?/?$"
+                        );
+
+        // Restaurant owner food management
+        boolean ownerFoodEndpoint =
+                path.equals("/api/restaurant-owner/food-items")
                         || path.startsWith(
-                        "/api/restaurant-owner/food-items/"
-                );
+                                "/api/restaurant-owner/food-items/"
+                        );
 
+        // Delivery partner endpoints
         boolean deliveryPartnerEndpoint =
-                path.equals(
-                        "/api/delivery-partners"
-                )
-                        || path.startsWith(
-                        "/api/delivery-partners/"
-                );
+                path.equals("/api/delivery-partners")
+                        || path.startsWith("/api/delivery-partners/");
 
-        /*
-         * ---------------------------------------------------------
-         * CHAT ENDPOINTS
-         * ---------------------------------------------------------
-         *
-         * Delivery partners use these endpoints:
-         *
-         * GET  /api/chat/delivery/conversations
-         * GET  /api/chat/conversations/{id}/messages
-         * POST /api/chat/upload-image
-         *
-         * The old filter only considered
-         * /api/delivery-partners/** as a delivery endpoint.
-         *
-         * Therefore a DELIVERY_PARTNER token was being rejected
-         * with 403 when accessing chat.
-         */
-
+        // Delivery partner chat endpoints
         boolean deliveryChatEndpoint =
-                path.equals(
-                        "/api/chat/delivery/conversations"
-                )
-                        || path.startsWith(
-                        "/api/chat/delivery/"
-                );
+                path.equals("/api/chat/delivery/conversations")
+                        || path.startsWith("/api/chat/delivery/");
 
         boolean chatMessagesEndpoint =
-                path.startsWith(
-                        "/api/chat/conversations/"
-                );
+                path.startsWith("/api/chat/conversations/");
 
         boolean chatImageUploadEndpoint =
-                path.equals(
-                        "/api/chat/upload-image"
-                );
+                path.equals("/api/chat/upload-image");
 
         boolean sharedChatEndpoint =
                 deliveryChatEndpoint
                         || chatMessagesEndpoint
                         || chatImageUploadEndpoint;
 
-        /*
-         * Only ADMIN can access Admin endpoints.
-         */
-        if (adminEndpoint
-                && !"ADMIN".equals(role)) {
+        // Admin-only routes
+        if (adminEndpoint && !"ADMIN".equals(role)) {
 
             SecurityContextHolder.clearContext();
 
@@ -310,16 +216,11 @@ public class JwtAuthenticationFilter
                     403,
                     "Admin access required"
             );
-
             return;
         }
 
-        /*
-         * Only RESTAURANT_OWNER can access
-         * restaurant-owner food endpoints.
-         */
-        if (ownerEndpoint
-                && !"RESTAURANT_OWNER".equals(role)) {
+        // Only restaurant owners can access owner food management.
+        if (ownerFoodEndpoint && !"RESTAURANT_OWNER".equals(role)) {
 
             SecurityContextHolder.clearContext();
 
@@ -328,17 +229,28 @@ public class JwtAuthenticationFilter
                     403,
                     "Restaurant owner access required"
             );
-
             return;
         }
 
-        /*
-         * Only DELIVERY_PARTNER can access
-         * delivery partner endpoints.
-         *
-         * CHAT IS ALSO ALLOWED because delivery partners
-         * need to communicate with customers.
-         */
+        // Restaurant review GET routes are allowed for
+        // restaurant owners, customers and admins.
+        // Spring Security also checks these roles in SecurityConfig.
+        if (restaurantReviewReadEndpoint
+                && !"RESTAURANT_OWNER".equals(role)
+                && !"CUSTOMER".equals(role)
+                && !"ADMIN".equals(role)) {
+
+            SecurityContextHolder.clearContext();
+
+            writeError(
+                    response,
+                    403,
+                    "Access to restaurant reviews is not allowed"
+            );
+            return;
+        }
+
+        // Only delivery partners can access delivery endpoints.
         if (deliveryPartnerEndpoint
                 && !"DELIVERY_PARTNER".equals(role)) {
 
@@ -349,20 +261,10 @@ public class JwtAuthenticationFilter
                     403,
                     "Delivery partner access required"
             );
-
             return;
         }
 
-        /*
-         * Delivery partner tokens are allowed to access:
-         *
-         * 1. Their normal delivery-partner endpoints
-         * 2. Delivery chat endpoints
-         * 3. Shared conversation message endpoints
-         * 4. Chat image upload
-         *
-         * They are still blocked from unrelated endpoints.
-         */
+        // Delivery partner access to their delivery and chat routes.
         if ("DELIVERY_PARTNER".equals(role)
                 && !deliveryPartnerEndpoint
                 && !sharedChatEndpoint) {
@@ -374,16 +276,14 @@ public class JwtAuthenticationFilter
                     403,
                     "Delivery partner access is restricted to Delivery Partner endpoints and chat"
             );
-
             return;
         }
 
-        /*
-         * Admin tokens cannot be used
-         * outside Admin endpoints.
-         */
+        // Admin tokens can access admin routes and restaurant
+        // review GET routes, but not unrelated application routes.
         if ("ADMIN".equals(role)
-                && !adminEndpoint) {
+                && !adminEndpoint
+                && !restaurantReviewReadEndpoint) {
 
             SecurityContextHolder.clearContext();
 
@@ -392,13 +292,10 @@ public class JwtAuthenticationFilter
                     403,
                     "Admin access is restricted to Admin endpoints"
             );
-
             return;
         }
 
-        /*
-         * Supported user roles.
-         */
+        // Supported roles
         if (!"ADMIN".equals(role)
                 && !"RESTAURANT_OWNER".equals(role)
                 && !"CUSTOMER".equals(role)
@@ -411,19 +308,15 @@ public class JwtAuthenticationFilter
                     403,
                     "Unsupported user role"
             );
-
             return;
         }
 
-        /*
-         * Check customer's current database status.
-         */
+        // Check customer account status
         if ("CUSTOMER".equals(role)) {
 
-            Customer customer =
-                    customerRepository
-                            .findById(userId)
-                            .orElse(null);
+            Customer customer = customerRepository
+                    .findById(userId)
+                    .orElse(null);
 
             if (customer == null) {
 
@@ -434,7 +327,6 @@ public class JwtAuthenticationFilter
                         401,
                         "Customer account not found"
                 );
-
                 return;
             }
 
@@ -447,14 +339,11 @@ public class JwtAuthenticationFilter
                         403,
                         "Your account has been blocked by Food Xpress Admin. Please contact support."
                 );
-
                 return;
             }
         }
 
-        /*
-         * Check delivery partner's current database status.
-         */
+        // Check delivery partner account status
         if ("DELIVERY_PARTNER".equals(role)) {
 
             DeliveryPartner deliveryPartner =
@@ -471,7 +360,6 @@ public class JwtAuthenticationFilter
                         401,
                         "Delivery partner account not found"
                 );
-
                 return;
             }
 
@@ -484,27 +372,19 @@ public class JwtAuthenticationFilter
                         403,
                         "Your delivery partner account is inactive. Please contact Food Xpress Admin."
                 );
-
                 return;
             }
         }
 
-        /*
-         * Create authenticated Spring Security principal.
-         *
-         * The principal is the Long userId.
-         */
-        String authority =
-                "ROLE_" + role;
+        // Set authenticated principal and role authority
+        String authority = "ROLE_" + role;
 
         UsernamePasswordAuthenticationToken authentication =
                 new UsernamePasswordAuthenticationToken(
                         userId,
                         null,
                         List.of(
-                                new SimpleGrantedAuthority(
-                                        authority
-                                )
+                                new SimpleGrantedAuthority(authority)
                         )
                 );
 
@@ -515,17 +395,9 @@ public class JwtAuthenticationFilter
 
         SecurityContextHolder
                 .getContext()
-                .setAuthentication(
-                        authentication
-                );
+                .setAuthentication(authentication);
 
-        /*
-         * Continue to controller.
-         */
-        filterChain.doFilter(
-                request,
-                response
-        );
+        filterChain.doFilter(request, response);
     }
 
     private void writeError(
@@ -535,14 +407,8 @@ public class JwtAuthenticationFilter
             throws IOException {
 
         response.setStatus(status);
-
-        response.setContentType(
-                "application/json"
-        );
-
-        response.setCharacterEncoding(
-                "UTF-8"
-        );
+        response.setContentType("application/json");
+        response.setCharacterEncoding("UTF-8");
 
         response.getWriter().write(
                 "{\"status\":" + status

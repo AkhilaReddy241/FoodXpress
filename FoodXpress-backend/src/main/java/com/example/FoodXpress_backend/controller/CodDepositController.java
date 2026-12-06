@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.controller;
 
 import com.example.FoodXpress_backend.dto.AdminCodDepositReviewRequest;
@@ -13,7 +14,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-
 
 @RestController
 public class CodDepositController {
@@ -49,9 +49,10 @@ public class CodDepositController {
     }
 
     // =========================================================
-    // ADMIN APIs
+    // ADMIN COD DEPOSIT APIs
     // =========================================================
 
+    // 1. Pending deposits
     @GetMapping("/api/admin/cod-deposits/pending")
     public ResponseEntity<List<CodDepositResponse>> getPendingDeposits() {
 
@@ -59,6 +60,28 @@ public class CodDepositController {
                 codDepositService.getPendingDeposits()
         );
     }
+
+    // 2. Verified deposit history
+    @GetMapping("/api/admin/cod-deposits/verified")
+    public ResponseEntity<List<CodDepositResponse>> getVerifiedDeposits() {
+
+        return ResponseEntity.ok(
+                codDepositService.getVerifiedDeposits()
+        );
+    }
+
+    // 3. Rejected deposit history
+    @GetMapping("/api/admin/cod-deposits/rejected")
+    public ResponseEntity<List<CodDepositResponse>> getRejectedDeposits() {
+
+        return ResponseEntity.ok(
+                codDepositService.getRejectedDeposits()
+        );
+    }
+
+    // =========================================================
+    // VERIFY DEPOSIT
+    // =========================================================
 
     @PatchMapping("/api/admin/cod-deposits/{depositId}/verify")
     public ResponseEntity<CodDepositResponse> verifyDeposit(
@@ -73,6 +96,10 @@ public class CodDepositController {
                 codDepositService.verifyDeposit(depositId, adminId, note)
         );
     }
+
+    // =========================================================
+    // REJECT DEPOSIT
+    // =========================================================
 
     @PatchMapping("/api/admin/cod-deposits/{depositId}/reject")
     public ResponseEntity<CodDepositResponse> rejectDeposit(

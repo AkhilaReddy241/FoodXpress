@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -90,6 +91,8 @@ function CustomerHome() {
 
   // Hero carousel state
   const [heroSlide, setHeroSlide] = useState(0);
+
+  
 
   const customerToken = sessionStorage.getItem("customerToken");
   const isLoggedIn = Boolean(customerToken);
@@ -710,65 +713,8 @@ function CustomerHome() {
             </div>
 
             <div className="d-flex align-items-center gap-2 gap-xl-3 mt-3 mt-xl-0">
-              {/* CUSTOMER NOTIFICATIONS */}
-              <details className="position-relative">
-                <summary
-                  className="d-flex align-items-center justify-content-center rounded-circle"
-                  aria-label="Open notifications"
-                  title="Notifications"
-                  style={{
-                    listStyle: "none",
-                    cursor: "pointer",
-                    width: 40,
-                    height: 40,
-                    background: "rgba(255,255,255,0.14)",
-                    border: "1px solid rgba(255,255,255,0.35)",
-                    color: "#fff",
-                    fontSize: 20,
-                  }}
-                >
-                  🔔
-                </summary>
-
-                <div
-                  className="position-absolute bg-white shadow rounded-3 p-3"
-                  style={{
-                    top: "50px",
-                    right: 0,
-                    width: "310px",
-                    maxWidth: "85vw",
-                    zIndex: 1200,
-                    color: DARK,
-                  }}
-                >
-                  <div className="d-flex align-items-center justify-content-between mb-3">
-                    <h6 className="fw-bold mb-0">Notifications</h6>
-                    <span
-                      className="badge rounded-pill"
-                      style={{ background: LIGHT_PURPLE, color: PURPLE }}
-                    >
-                      Updates
-                    </span>
-                  </div>
-
-                  <div
-                    className="text-center rounded-3 py-4 px-3"
-                    style={{ background: "#faf7ff" }}
-                  >
-                    <div style={{ fontSize: 28 }}>🔔</div>
-                    <div className="fw-semibold mt-2">
-                      No new notifications
-                    </div>
-                    <p className="small text-secondary mb-0 mt-1">
-                      Offers, order updates, and important Food Xpress
-                      announcements will appear here.
-                    </p>
-                  </div>
-                </div>
-              </details>
-
+              {/* CUSTOMER ACCOUNT MENU */}
               {isLoggedIn ? (
-                /* CLICKABLE CUSTOMER ACCOUNT MENU */
                 <details className="position-relative">
                   <summary
                     className="d-flex align-items-center gap-2 text-white"
@@ -822,6 +768,8 @@ function CustomerHome() {
                     >
                       View Profile
                     </Link>
+
+                   
 
                     <button
                       type="button"
@@ -1241,7 +1189,10 @@ function CustomerHome() {
                         <span>◷ {restaurant.time}</span>
 
                         {restaurant.distanceKm != null ? (
-                          <span className="fw-semibold" style={{ color: PURPLE }}>
+                          <span
+                            className="fw-semibold"
+                            style={{ color: PURPLE }}
+                          >
                             📍 {Number(restaurant.distanceKm).toFixed(1)} km away
                           </span>
                         ) : (
@@ -1380,6 +1331,7 @@ function CustomerHome() {
           </div>
         </div>
       )}
+
     </div>
   );
 }

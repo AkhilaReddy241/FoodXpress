@@ -24,9 +24,21 @@ const PURPLE = "#641bc2";
 const DARK_PURPLE = "#351078";
 
 /*
- * Normalize conversation types so that
- * existing conversations and chat targets
- * can be compared reliably.
+ * These statuses identify orders whose
+ * conversations are read-only.
+ */
+const TERMINAL_ORDER_STATUSES = [
+  "DELIVERED",
+  "COMPLETED",
+  "CANCELLED",
+  "CANCELED",
+  "REJECTED",
+  "REFUNDED",
+  "FAILED",
+];
+
+/*
+ * Normalize conversation types.
  */
 const normalizeConversationType = (item) => {
   const value = String(
@@ -56,9 +68,61 @@ const normalizeConversationType = (item) => {
 };
 
 /*
+ * Normalize order status.
+ */
+const normalizeOrderStatus = (status) => {
+  return String(status || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, "_");
+};
+
+/*
+ * Check whether an order is closed.
+ */
+const isTerminalOrderStatus = (status) => {
+  const normalized = normalizeOrderStatus(status);
+
+  if (!normalized) {
+    return false;
+  }
+
+  if (TERMINAL_ORDER_STATUSES.includes(normalized)) {
+    return true;
+  }
+
+  return (
+    normalized.includes("CANCEL") ||
+    normalized.includes("REJECT") ||
+    normalized.includes("REFUND") ||
+    normalized.includes("DELIVERED") ||
+    normalized.includes("COMPLETED") ||
+    normalized.includes("FAILED")
+  );
+};
+
+/*
+ * Previous conversations contain closed orders.
+ */
+const isPreviousConversation = (conversation) => {
+  return isTerminalOrderStatus(
+    conversation?.orderStatus
+  );
+};
+
+/*
+ * Both restaurant and delivery chats become
+ * read-only after the order is closed.
+ */
+const isConversationReadOnly = (conversation) => {
+  return isTerminalOrderStatus(
+    conversation?.orderStatus
+  );
+};
+
+/*
  * One order can have two different chats:
  * customer-restaurant and customer-delivery.
- * Therefore, use order ID + conversation type.
  */
 const getChatKey = (item) => {
   if (!item?.orderId) {
@@ -126,9 +190,13 @@ function CustomerHelp() {
     sessionStorage.getItem("customerId") ||
     localStorage.getItem("customerId");
 
+  const selectedChatIsReadOnly =
+    selectedConversation
+      ? isConversationReadOnly(selectedConversation)
+      : false;
+
   /*
-   * Keep the selected conversation ref
-   * synchronized with React state.
+   * Keep selected conversation ref synchronized.
    */
   useEffect(() => {
     selectedConversationRef.current =
@@ -136,7 +204,7 @@ function CustomerHelp() {
   }, [selectedConversation]);
 
   /*
-   * Scroll to the latest message.
+   * Scroll to latest message.
    */
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
@@ -145,7 +213,7 @@ function CustomerHelp() {
   }, [messages, selectedConversation]);
 
   /*
-   * Load chat data for logged-in customer.
+   * Load chat data.
    */
   useEffect(() => {
     if (!customerToken) {
@@ -205,13 +273,12 @@ function CustomerHelp() {
   };
 
   /*
-   * Load existing conversations and
-   * available chat targets.
+   * Load existing conversations and chat targets.
    */
   const loadChatData = async () => {
     if (!customerToken) {
       setLoading(false);
-      return;
+      return [];
     }
 
     try {
@@ -238,7 +305,7 @@ function CustomerHelp() {
         targetsResponse.status === 403
       ) {
         handleCustomerAuthenticationFailure();
-        return;
+        return [];
       }
 
       if (!conversationsResponse.ok) {
@@ -259,17 +326,39 @@ function CustomerHelp() {
       const targetsData =
         await targetsResponse.json();
 
-      setConversations(
+      const loadedConversations =
         Array.isArray(conversationsData)
           ? conversationsData
-          : []
-      );
+          : [];
+
+      setConversations(loadedConversations);
 
       setChatTargets(
         Array.isArray(targetsData)
           ? targetsData
           : []
       );
+
+      /*
+       * Refresh the currently selected conversation
+       * so its latest order status is always used.
+       */
+      if (selectedConversationRef.current) {
+        const updatedSelected =
+          loadedConversations.find(
+            (item) =>
+              Number(item.id) ===
+              Number(selectedConversationRef.current.id)
+          );
+
+        if (updatedSelected) {
+          setSelectedConversation(updatedSelected);
+          selectedConversationRef.current =
+            updatedSelected;
+        }
+      }
+
+      return loadedConversations;
     } catch (error) {
       console.error(
         "Load chat data error:",
@@ -279,6 +368,8 @@ function CustomerHelp() {
       setChatError(
         error.message || "Unable to load chat."
       );
+
+      return [];
     } finally {
       setLoading(false);
     }
@@ -335,9 +426,6 @@ function CustomerHelp() {
           "Customer WebSocket connected."
         );
 
-        /*
-         * Receive private chat messages.
-         */
         client.subscribe(
           "/user/queue/chat",
           (message) => {
@@ -388,9 +476,6 @@ function CustomerHelp() {
           }
         );
 
-        /*
-         * Receive WebSocket errors.
-         */
         client.subscribe(
           "/user/queue/chat-error",
           (message) => {
@@ -527,6 +612,8 @@ function CustomerHelp() {
 
     setMessages([]);
 
+    setMessageText("");
+
     clearSelectedImage();
 
     await loadMessages(conversation.id);
@@ -595,18 +682,34 @@ function CustomerHelp() {
       const conversation =
         await response.json();
 
-      setSelectedConversation(conversation);
+      /*
+       * Refresh the conversation list.
+       * The list response includes orderStatus.
+       */
+      const refreshedConversations =
+        await loadChatData();
+
+      const refreshedConversation =
+        refreshedConversations.find(
+          (item) =>
+            Number(item.id) ===
+            Number(conversation.id)
+        );
+
+      const conversationToOpen =
+        refreshedConversation || conversation;
+
+      setSelectedConversation(conversationToOpen);
 
       selectedConversationRef.current =
-        conversation;
+        conversationToOpen;
 
       setMessages([]);
+      setMessageText("");
 
       clearSelectedImage();
 
       await loadMessages(conversation.id);
-
-      await loadChatData();
     } catch (error) {
       console.error(
         "Create conversation error:",
@@ -634,6 +737,10 @@ function CustomerHelp() {
       return;
     }
 
+    if (selectedChatIsReadOnly) {
+      return;
+    }
+
     imageInputRef.current?.click();
   };
 
@@ -644,6 +751,11 @@ function CustomerHelp() {
     const file = event.target.files?.[0];
 
     if (!file) {
+      return;
+    }
+
+    if (selectedChatIsReadOnly) {
+      event.target.value = "";
       return;
     }
 
@@ -693,9 +805,6 @@ function CustomerHelp() {
 
   /*
    * Upload image to backend.
-   *
-   * Do not manually set Content-Type.
-   * The browser generates the multipart boundary.
    */
   const uploadChatImage = async (file) => {
     if (!customerToken) {
@@ -777,6 +886,18 @@ function CustomerHelp() {
       return;
     }
 
+    /*
+     * Do not allow messages in closed restaurant
+     * or delivery partner conversations.
+     */
+    if (isConversationReadOnly(selectedConversation)) {
+      setChatError(
+        "This conversation is read-only because the order is closed."
+      );
+
+      return;
+    }
+
     const client = stompClientRef.current;
 
     if (!client || !client.connected) {
@@ -793,18 +914,12 @@ function CustomerHelp() {
 
       let imageUrl = null;
 
-      /*
-       * Upload the selected image first.
-       */
       if (selectedImage) {
         imageUrl = await uploadChatImage(
           selectedImage
         );
       }
 
-      /*
-       * Send image URL and text through WebSocket.
-       */
       client.publish({
         destination: "/app/chat.send",
 
@@ -880,13 +995,7 @@ function CustomerHelp() {
   };
 
   /*
-   * IMPORTANT MESSAGE ALIGNMENT FIX:
-   *
    * Customer messages appear on the right.
-   * Restaurant/delivery messages appear on the left.
-   *
-   * Prefer senderRole because customerId may not
-   * always be saved in browser storage.
    */
   const isMyMessage = (message) => {
     const senderRole = String(
@@ -953,15 +1062,41 @@ function CustomerHelp() {
   };
 
   /*
-   * DUPLICATE ORDER FIX:
-   *
-   * 1. Start with all existing conversations.
-   * 2. Hide matching order/type combinations
-   *    from Start a Chat.
-   * 3. Hide duplicate targets returned by backend.
-   *
+   * Remove duplicate conversation records.
    * Restaurant and delivery chats for the same
-   * order remain separate because their types differ.
+   * order remain separate.
+   */
+  const uniqueConversations = [];
+  const seenConversationKeys = new Set();
+
+  conversations.forEach((conversation) => {
+    const key = getChatKey(conversation);
+
+    if (!key || seenConversationKeys.has(key)) {
+      return;
+    }
+
+    seenConversationKeys.add(key);
+    uniqueConversations.push(conversation);
+  });
+
+  /*
+   * Separate active and previous conversations.
+   */
+  const uniqueActiveConversations =
+    uniqueConversations.filter(
+      (conversation) =>
+        !isPreviousConversation(conversation)
+    );
+
+  const uniquePreviousConversations =
+    uniqueConversations.filter(
+      (conversation) =>
+        isPreviousConversation(conversation)
+    );
+
+  /*
+   * Hide existing conversations from Start a Chat.
    */
   const existingChatKeys = new Set(
     conversations
@@ -980,11 +1115,7 @@ function CustomerHelp() {
   chatTargets.forEach((target) => {
     const key = getChatKey(target);
 
-    if (!key) {
-      return;
-    }
-
-    if (seenTargetKeys.has(key)) {
+    if (!key || seenTargetKeys.has(key)) {
       return;
     }
 
@@ -992,6 +1123,117 @@ function CustomerHelp() {
 
     visibleChatTargets.push(target);
   });
+
+  /*
+   * Reusable conversation list item.
+   */
+  const renderConversationList = (
+    list,
+    emptyMessage
+  ) => {
+    if (loading) {
+      return (
+        <div
+          style={{
+            padding: "15px",
+            color: "#777",
+            fontSize: "13px",
+          }}
+        >
+          Loading chats...
+        </div>
+      );
+    }
+
+    if (list.length === 0) {
+      return (
+        <div
+          style={{
+            padding: "15px",
+            color: "#888",
+            fontSize: "13px",
+          }}
+        >
+          {emptyMessage}
+        </div>
+      );
+    }
+
+    return list.map((conversation) => {
+      const readOnly =
+        isConversationReadOnly(conversation);
+
+      const isSelected =
+        Number(selectedConversation?.id) ===
+        Number(conversation.id);
+
+      return (
+        <button
+          key={conversation.id}
+          type="button"
+          onClick={() =>
+            openConversation(conversation)
+          }
+          style={{
+            width: "100%",
+            textAlign: "left",
+            border: "none",
+            borderBottom: "1px solid #eee",
+            background: isSelected
+              ? "#f0e7ff"
+              : "white",
+            padding: "14px 15px",
+            cursor: "pointer",
+          }}
+        >
+          <div
+            style={{
+              fontWeight: "700",
+              color: DARK_PURPLE,
+            }}
+          >
+            {getConversationTitle(conversation)}
+          </div>
+
+          <div
+            style={{
+              fontSize: "13px",
+              color: "#777",
+              marginTop: "5px",
+            }}
+          >
+            Order #{conversation.orderId}
+          </div>
+
+          <div
+            style={{
+              fontSize: "12px",
+              color: "#999",
+              marginTop: "4px",
+            }}
+          >
+            {normalizeConversationType(conversation) ===
+            "CUSTOMER_RESTAURANT"
+              ? "Restaurant"
+              : "Delivery Partner"}
+          </div>
+
+          {readOnly && (
+            <div
+              style={{
+                fontSize: "11px",
+                color: "#a05b00",
+                marginTop: "6px",
+                fontWeight: "600",
+              }}
+            >
+              Read-only history
+            </div>
+          )}
+        </button>
+      );
+    });
+  };
 
   return (
     <div
@@ -1032,7 +1274,7 @@ function CustomerHelp() {
             }
 
             .customer-chat-sidebar {
-              max-height: 430px;
+              max-height: 550px;
             }
 
             .customer-chat-window {
@@ -1236,10 +1478,12 @@ function CustomerHelp() {
                 marginTop: "10px",
               }}
             >
-              Use the restaurant chat available in
-              this Help section for eligible orders.
-              Restaurant chat is limited to the
-              first 30 minutes after an order.
+              You can start a restaurant conversation
+              for an eligible order at any time.
+              There is no 30-minute chat limit.
+              Once the order is completed or closed,
+              the conversation remains available as
+              read-only history.
             </p>
           </details>
 
@@ -1266,10 +1510,14 @@ function CustomerHelp() {
                 marginTop: "10px",
               }}
             >
-              Once a delivery partner is assigned to
-              your order, you can chat with them.
-              Delivery support conversations can
-              remain available after delivery.
+              Once your order is out for delivery and
+              a delivery partner is assigned, you can
+              chat with them during the delivery.
+
+              After the delivery partner marks your
+              order as delivered, the conversation
+              becomes read-only. You can still view
+              your previous messages.
             </p>
           </details>
 
@@ -1414,82 +1662,67 @@ function CustomerHelp() {
                   overflowY: "auto",
                 }}
               >
-                {loading ? (
-                  <div
+                {/* ACTIVE CONVERSATIONS */}
+                <div
+                  style={{
+                    padding: "13px 15px",
+                    background: "#f5effb",
+                    borderBottom: "1px solid #e8def1",
+                    color: DARK_PURPLE,
+                    fontWeight: "700",
+                    fontSize: "13px",
+                  }}
+                >
+                  Active Conversations
+
+                  <span
                     style={{
-                      padding: "20px",
-                      color: "#777",
+                      float: "right",
+                      background: "#e6d7f8",
+                      padding: "2px 8px",
+                      borderRadius: "20px",
+                      fontSize: "11px",
                     }}
                   >
-                    Loading chats...
-                  </div>
-                ) : conversations.length === 0 ? (
-                  <div
+                    {uniqueActiveConversations.length}
+                  </span>
+                </div>
+
+                {renderConversationList(
+                  uniqueActiveConversations,
+                  "No active conversations."
+                )}
+
+                {/* PREVIOUS CONVERSATIONS */}
+                <div
+                  style={{
+                    padding: "13px 15px",
+                    background: "#f5effb",
+                    borderTop: "1px solid #e8def1",
+                    borderBottom: "1px solid #e8def1",
+                    color: DARK_PURPLE,
+                    fontWeight: "700",
+                    fontSize: "13px",
+                  }}
+                >
+                  Previous Conversations
+
+                  <span
                     style={{
-                      padding: "20px",
-                      color: "#777",
+                      float: "right",
+                      background: "#e6d7f8",
+                      padding: "2px 8px",
+                      borderRadius: "20px",
+                      fontSize: "11px",
                     }}
                   >
-                    No conversations yet.
-                  </div>
-                ) : (
-                  conversations.map((conversation) => (
-                    <button
-                      key={conversation.id}
-                      type="button"
-                      onClick={() =>
-                        openConversation(conversation)
-                      }
-                      style={{
-                        width: "100%",
-                        textAlign: "left",
-                        border: "none",
-                        borderBottom: "1px solid #eee",
-                        background:
-                          Number(selectedConversation?.id) ===
-                          Number(conversation.id)
-                            ? "#f0e7ff"
-                            : "white",
-                        padding: "15px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      <div
-                        style={{
-                          fontWeight: "700",
-                          color: DARK_PURPLE,
-                        }}
-                      >
-                        {getConversationTitle(
-                          conversation
-                        )}
-                      </div>
+                    {uniquePreviousConversations.length}
+                  </span>
+                </div>
 
-                      <div
-                        style={{
-                          fontSize: "13px",
-                          color: "#777",
-                          marginTop: "5px",
-                        }}
-                      >
-                        Order #{conversation.orderId}
-                      </div>
-
-                      <div
-                        style={{
-                          fontSize: "12px",
-                          color: "#999",
-                          marginTop: "3px",
-                        }}
-                      >
-                        {normalizeConversationType(
-                          conversation
-                        ) === "CUSTOMER_RESTAURANT"
-                          ? "Restaurant"
-                          : "Delivery Partner"}
-                      </div>
-                    </button>
-                  ))
+                {renderConversationList(
+                  uniquePreviousConversations,
+                  "No previous conversations."
                 )}
               </div>
 
@@ -1505,6 +1738,7 @@ function CustomerHelp() {
                       padding: "14px 15px",
                       fontWeight: "700",
                       color: DARK_PURPLE,
+                      background: "#faf8fc",
                     }}
                   >
                     Start a Chat
@@ -1616,9 +1850,9 @@ function CustomerHelp() {
                     </h3>
 
                     <p>
-                      Select an existing conversation
-                      or choose an eligible order under
-                      Start a Chat.
+                      Select an active or previous
+                      conversation, or choose an
+                      eligible order under Start a Chat.
                     </p>
                   </div>
                 </div>
@@ -1653,6 +1887,21 @@ function CustomerHelp() {
                     >
                       Order #{selectedConversation.orderId}
                     </div>
+
+                    {selectedChatIsReadOnly && (
+                      <div
+                        style={{
+                          marginTop: "8px",
+                          fontSize: "12px",
+                          background: "rgba(255,255,255,0.18)",
+                          display: "inline-block",
+                          padding: "5px 9px",
+                          borderRadius: "6px",
+                        }}
+                      >
+                        Read-only conversation · Order closed
+                      </div>
+                    )}
                   </div>
 
                   {/* MESSAGES */}
@@ -1686,7 +1935,9 @@ function CustomerHelp() {
                       >
                         No messages yet.
                         <br />
-                        Start the conversation.
+                        {selectedChatIsReadOnly
+                          ? "This conversation is available as read-only history."
+                          : "Start the conversation."}
                       </div>
                     ) : (
                       <div
@@ -1745,7 +1996,6 @@ function CustomerHelp() {
                                   wordBreak: "break-word",
                                 }}
                               >
-                                {/* SENDER LABEL */}
                                 <div
                                   style={{
                                     fontSize: "10px",
@@ -1833,179 +2083,201 @@ function CustomerHelp() {
                     )}
                   </div>
 
-                  {/* IMAGE PREVIEW */}
-                  {selectedImage && imagePreviewUrl && (
+                  {/* READ-ONLY NOTICE */}
+                  {selectedChatIsReadOnly ? (
                     <div
                       style={{
-                        padding: "10px 15px",
+                        padding: "17px",
+                        borderTop: "1px solid #e5dcf0",
                         background: "#f5effb",
-                        borderTop: "1px solid #eadff3",
+                        color: DARK_PURPLE,
+                        textAlign: "center",
+                        fontSize: "13px",
+                        borderRadius: "0 0 14px 14px",
                       }}
                     >
-                      <div
-                        style={{
-                          position: "relative",
-                          display: "inline-block",
-                        }}
-                      >
-                        <img
-                          src={imagePreviewUrl}
-                          alt="Selected preview"
+                      This conversation is closed.
+                      You can still view all previous
+                      messages, but you cannot send
+                      new messages.
+                    </div>
+                  ) : (
+                    <>
+                      {/* IMAGE PREVIEW */}
+                      {selectedImage && imagePreviewUrl && (
+                        <div
                           style={{
-                            width: "100px",
-                            height: "100px",
-                            objectFit: "cover",
-                            borderRadius: "10px",
-                            border: "2px solid #d8c5eb",
-                          }}
-                        />
-
-                        <button
-                          type="button"
-                          onClick={clearSelectedImage}
-                          style={{
-                            position: "absolute",
-                            top: "-8px",
-                            right: "-8px",
-                            width: "25px",
-                            height: "25px",
-                            border: "none",
-                            borderRadius: "50%",
-                            background: "#a00000",
-                            color: "white",
-                            cursor: "pointer",
-                            fontWeight: "700",
-                            lineHeight: "25px",
-                            padding: 0,
+                            padding: "10px 15px",
+                            background: "#f5effb",
+                            borderTop: "1px solid #eadff3",
                           }}
                         >
-                          ×
-                        </button>
-                      </div>
+                          <div
+                            style={{
+                              position: "relative",
+                              display: "inline-block",
+                            }}
+                          >
+                            <img
+                              src={imagePreviewUrl}
+                              alt="Selected preview"
+                              style={{
+                                width: "100px",
+                                height: "100px",
+                                objectFit: "cover",
+                                borderRadius: "10px",
+                                border: "2px solid #d8c5eb",
+                              }}
+                            />
 
+                            <button
+                              type="button"
+                              onClick={clearSelectedImage}
+                              style={{
+                                position: "absolute",
+                                top: "-8px",
+                                right: "-8px",
+                                width: "25px",
+                                height: "25px",
+                                border: "none",
+                                borderRadius: "50%",
+                                background: "#a00000",
+                                color: "white",
+                                cursor: "pointer",
+                                fontWeight: "700",
+                                lineHeight: "25px",
+                                padding: 0,
+                              }}
+                            >
+                              ×
+                            </button>
+                          </div>
+
+                          <div
+                            style={{
+                              fontSize: "12px",
+                              color: DARK_PURPLE,
+                              marginTop: "5px",
+                              maxWidth: "300px",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {selectedImage.name}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* MESSAGE INPUT */}
                       <div
                         style={{
-                          fontSize: "12px",
-                          color: DARK_PURPLE,
-                          marginTop: "5px",
-                          maxWidth: "300px",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
+                          padding: "14px",
+                          borderTop: "1px solid #e5dcf0",
+                          background: "white",
+                          borderRadius: "0 0 14px 14px",
                         }}
                       >
-                        {selectedImage.name}
+                        <input
+                          ref={imageInputRef}
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          style={{ display: "none" }}
+                          onChange={handleImageSelected}
+                        />
+
+                        <div
+                          className="customer-chat-composer"
+                          style={{
+                            display: "flex",
+                            gap: "10px",
+                            alignItems: "flex-end",
+                          }}
+                        >
+                          {/* CAMERA / GALLERY */}
+                          <button
+                            type="button"
+                            onClick={handleCameraClick}
+                            disabled={sending}
+                            title="Take or select an image"
+                            style={{
+                              width: "48px",
+                              height: "48px",
+                              minWidth: "48px",
+                              border: "1px solid #d9c8e8",
+                              borderRadius: "10px",
+                              background: sending
+                                ? "#eee"
+                                : "#f5effb",
+                              color: DARK_PURPLE,
+                              cursor: sending
+                                ? "not-allowed"
+                                : "pointer",
+                              fontSize: "21px",
+                            }}
+                          >
+                            📷
+                          </button>
+
+                          <textarea
+                            value={messageText}
+                            onChange={(event) =>
+                              setMessageText(event.target.value)
+                            }
+                            onKeyDown={handleKeyDown}
+                            placeholder="Type your message..."
+                            rows={2}
+                            disabled={sending}
+                            style={{
+                              flex: 1,
+                              resize: "none",
+                              border: "1px solid #d9c8e8",
+                              borderRadius: "10px",
+                              padding: "12px",
+                              outline: "none",
+                              fontSize: "14px",
+                              background: sending
+                                ? "#f5f5f5"
+                                : "white",
+                            }}
+                          />
+
+                          <button
+                            type="button"
+                            onClick={sendMessage}
+                            disabled={
+                              sending ||
+                              (!messageText.trim() &&
+                                !selectedImage)
+                            }
+                            style={{
+                              height: "48px",
+                              padding: "0 20px",
+                              border: "none",
+                              borderRadius: "10px",
+                              background:
+                                sending ||
+                                (!messageText.trim() &&
+                                  !selectedImage)
+                                  ? "#b9a7ca"
+                                  : PURPLE,
+                              color: "white",
+                              cursor:
+                                sending ||
+                                (!messageText.trim() &&
+                                  !selectedImage)
+                                  ? "not-allowed"
+                                  : "pointer",
+                              fontWeight: "700",
+                            }}
+                          >
+                            {sending ? "Sending..." : "Send"}
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                    </>
                   )}
-
-                  {/* MESSAGE INPUT */}
-                  <div
-                    style={{
-                      padding: "14px",
-                      borderTop: "1px solid #e5dcf0",
-                      background: "white",
-                      borderRadius: "0 0 14px 14px",
-                    }}
-                  >
-                    <input
-                      ref={imageInputRef}
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      style={{ display: "none" }}
-                      onChange={handleImageSelected}
-                    />
-
-                    <div
-                      className="customer-chat-composer"
-                      style={{
-                        display: "flex",
-                        gap: "10px",
-                        alignItems: "flex-end",
-                      }}
-                    >
-                      {/* CAMERA / GALLERY */}
-                      <button
-                        type="button"
-                        onClick={handleCameraClick}
-                        disabled={sending}
-                        title="Take or select an image"
-                        style={{
-                          width: "48px",
-                          height: "48px",
-                          minWidth: "48px",
-                          border: "1px solid #d9c8e8",
-                          borderRadius: "10px",
-                          background: sending
-                            ? "#eee"
-                            : "#f5effb",
-                          color: DARK_PURPLE,
-                          cursor: sending
-                            ? "not-allowed"
-                            : "pointer",
-                          fontSize: "21px",
-                        }}
-                      >
-                        📷
-                      </button>
-
-                      <textarea
-                        value={messageText}
-                        onChange={(event) =>
-                          setMessageText(event.target.value)
-                        }
-                        onKeyDown={handleKeyDown}
-                        placeholder="Type your message..."
-                        rows={2}
-                        disabled={sending}
-                        style={{
-                          flex: 1,
-                          resize: "none",
-                          border: "1px solid #d9c8e8",
-                          borderRadius: "10px",
-                          padding: "12px",
-                          outline: "none",
-                          fontSize: "14px",
-                          background: sending
-                            ? "#f5f5f5"
-                            : "white",
-                        }}
-                      />
-
-                      <button
-                        type="button"
-                        onClick={sendMessage}
-                        disabled={
-                          sending ||
-                          (!messageText.trim() &&
-                            !selectedImage)
-                        }
-                        style={{
-                          height: "48px",
-                          padding: "0 20px",
-                          border: "none",
-                          borderRadius: "10px",
-                          background:
-                            sending ||
-                            (!messageText.trim() &&
-                              !selectedImage)
-                              ? "#b9a7ca"
-                              : PURPLE,
-                          color: "white",
-                          cursor:
-                            sending ||
-                            (!messageText.trim() &&
-                              !selectedImage)
-                              ? "not-allowed"
-                              : "pointer",
-                          fontWeight: "700",
-                        }}
-                      >
-                        {sending ? "Sending..." : "Send"}
-                      </button>
-                    </div>
-                  </div>
                 </>
               )}
             </div>

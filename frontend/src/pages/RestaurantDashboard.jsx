@@ -70,7 +70,9 @@ function RestaurantDashboard() {
     { label: "Dashboard", to: "/restaurant/dashboard" },
     { label: "Manage Food", to: "/restaurant/manage-food" },
     { label: "Manage Orders", to: "/restaurant/manage-orders" },
+     { label: "Ratings & Reviews", to: "/restaurant/reviews" },
     { label: "Restaurant Profile", to: "/restaurant/profile" },
+    { label: "Payments & Earnings", to: "/restaurant/earnings" },
   ];
 
   // =========================================================
@@ -2185,26 +2187,19 @@ function RestaurantDashboard() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                className="btn text-white px-4"
-                style={{
-                  background:
-                    PURPLE,
-                }}
-                onClick={() =>
-                  loadDashboard(
-                    true
-                  )
-                }
-                disabled={
-                  refreshing
-                }
-              >
-                {refreshing
-                  ? "Checking..."
-                  : "Check Application Status"}
-              </button>
+             <button
+  type="button"
+  className="btn text-white px-4"
+  style={{
+    background: PURPLE,
+  }}
+  onClick={() =>
+    navigate("/restaurant/application-status")
+  }
+>
+  Check Application Status
+</button>
+
             </div>
           </section>
         </main>
@@ -2243,7 +2238,56 @@ function RestaurantDashboard() {
         .restaurant-dashboard-responsive .table-responsive {
           max-width: 100%;
         }
+/* Restaurant Navbar Adjustments */
+@media (min-width: 1200px) {
 
+  /* Main navbar alignment */
+  .restaurant-main-navbar > .container-fluid {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 5px !important;
+  }
+
+  /* Food Xpress brand */
+  .restaurant-main-navbar .navbar-brand {
+    font-size: 17px !important;
+    margin-right: 3px !important;
+    padding-right: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  /* Navigation links */
+  .restaurant-main-navbar .navbar-nav {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    gap: 0 !important;
+    margin-right: 5px !important;
+  }
+
+  .restaurant-main-navbar .navbar-nav .nav-link {
+    font-size: 11px !important;
+    padding: 7px 5px !important;
+    white-space: nowrap !important;
+  }
+
+  /* Search bar */
+  .restaurant-main-navbar .navbar-collapse > form {
+    width: 130px !important;
+    max-width: 130px !important;
+    flex: 0 0 130px !important;
+    margin: 0 5px !important;
+  }
+
+  /* Notification and restaurant profile */
+  .restaurant-main-navbar .navbar-collapse > .d-flex {
+    gap: 5px !important;
+    margin-left: auto !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+  }
+}
         @media (max-width: 1199.98px) {
           .restaurant-dashboard-responsive nav .container-fluid {
             display: flex;
@@ -2403,6 +2447,108 @@ function RestaurantDashboard() {
             border-bottom: 1px solid #eee7f7;
           }
         }
+/* Restaurant Navbar - Force Size Adjustments */
+@media (min-width: 1200px) {
+  .restaurant-dashboard-responsive nav .container-fluid {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    gap: 4px !important;
+  }
+
+  .restaurant-dashboard-responsive nav .navbar-brand {
+    font-size: 17px !important;
+    margin-right: 3px !important;
+    padding-right: 0 !important;
+    flex-shrink: 0 !important;
+  }
+
+  .restaurant-dashboard-responsive nav .navbar-collapse {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    min-width: 0 !important;
+  }
+
+  .restaurant-dashboard-responsive nav .navbar-nav {
+    flex-wrap: nowrap !important;
+    gap: 0 !important;
+    margin-right: 5px !important;
+  }
+
+  .restaurant-dashboard-responsive nav .navbar-nav .nav-link {
+    font-size: 10px !important;
+    padding: 6px 4px !important;
+    white-space: nowrap !important;
+  }
+
+  .restaurant-dashboard-responsive nav .navbar-collapse form {
+    width: 120px !important;
+    min-width: 120px !important;
+    max-width: 120px !important;
+    flex: 0 0 120px !important;
+    margin: 0 4px !important;
+  }
+}/* Adjust only Dashboard to Spice Villa */
+@media (min-width: 1200px) {
+
+  /* Navigation links */
+  .restaurant-dashboard-responsive nav .navbar-nav {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 0 !important;
+    margin-right: 5px !important;
+  }
+
+  .restaurant-dashboard-responsive nav .navbar-nav .nav-link {
+    font-size: 13px !important;
+    padding: 7px 5px !important;
+    white-space: nowrap !important;
+  }
+
+  /* Notification and profile spacing */
+  .restaurant-dashboard-responsive nav .navbar-collapse > .d-flex {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+}
+
+
+/* Final navbar spacing adjustment */
+@media (min-width: 1200px) {
+
+  /* Navigation links occupy the available middle space */
+  .restaurant-dashboard-responsive nav .navbar-nav {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    gap: 8px !important;
+    margin: 0 12px !important;
+    min-width: 0 !important;
+  }
+
+  /* Navigation text */
+  .restaurant-dashboard-responsive nav .navbar-nav .nav-link {
+    font-size: 13px !important;
+    padding: 7px 5px !important;
+    white-space: nowrap !important;
+  }
+
+  /* Keep notification and Spice Villa at the right */
+  .restaurant-dashboard-responsive nav .navbar-collapse > .d-flex {
+    flex: 0 0 auto !important;
+    margin-left: auto !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    white-space: nowrap !important;
+  }
+}
       `}</style>
 
       {/* =====================================================

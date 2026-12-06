@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.service;
 
 import com.example.FoodXpress_backend.dto.AddCartItemRequest;
@@ -28,6 +29,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 @Service
 public class CartService {
@@ -49,16 +51,12 @@ public class CartService {
         this.couponRepository = couponRepository;
     }
 
-    // =====================================
     // GET CUSTOMER CART
-    // =====================================
-
     @Transactional(readOnly = true)
     public CartResponse getCart(Long customerId) {
 
         List<CartItemResponse> items =
-                cartItemRepository
-                        .findByCustomer_IdOrderByIdAsc(customerId)
+                cartItemRepository.findByCustomer_IdOrderByIdAsc(customerId)
                         .stream()
                         .map(this::toResponse)
                         .toList();
@@ -74,22 +72,17 @@ public class CartService {
         return new CartResponse(
                 items,
                 totalQuantity,
-                roundMoney(totalAmount)
-        );
+                roundMoney(totalAmount));
     }
 
-    // =====================================
-    // GET AVAILABLE ADMIN COUPONS
-    // =====================================
-
+    // GET AVAILABLE COUPONS
     @Transactional(readOnly = true)
     public List<CustomerCouponResponse> getAvailableCoupons(Long customerId) {
 
         if (!customerRepository.existsById(customerId)) {
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
-                    "Customer account not found."
-            );
+                    "Customer account not found.");
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -107,45 +100,51 @@ public class CartService {
                         coupon.getValidFrom(),
                         coupon.getValidUntil(),
                         coupon.getUsageLimit(),
-                        coupon.getUsedCount()
-                ))
+                        coupon.getUsedCount()))
                 .toList();
     }
 
-    // =====================================
-    // ADD FOOD ITEM TO CART
-    // =====================================
-
+    // ADD FOOD
+    // Only food from the same restaurant can be added.
     @Transactional
     public CartResponse addItem(
             Long customerId,
             AddCartItemRequest request) {
 
-        Customer customer = customerRepository.findById(customerId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.UNAUTHORIZED,
-                        "Customer account not found."
-                ));
+        validateAddRequest(request);
 
-        FoodItem foodItem = foodItemRepository
-                .findById(request.foodItemId())
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Food item not found."
-                ));
+        Customer customer = getCustomer(customerId);
+        FoodItem foodItem = getAvailableFood(request.foodItemId());
 
-        if (!foodItem.isAvailable()) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "This food item is currently unavailable."
-            );
+        Long selectedRestaurantId =
+                foodItem.getRestaurant().getId();
+
+        List<CartItem> existingItems =
+                cartItemRepository.findByCustomer_IdOrderByIdAsc(customerId);
+
+        // Check all existing cart items.
+        for (CartItem existingItem : existingItems) {
+
+            Long existingRestaurantId =
+                    existingItem.getFoodItem()
+                            .getRestaurant()
+                            .getId();
+
+            if (!Objects.equals(
+                    existingRestaurantId,
+                    selectedRestaurantId)) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "CART_RESTAURANT_MISMATCH");
+            }
         }
 
+        // Check whether this food item is already in the cart.
         CartItem cartItem = cartItemRepository
                 .findByCustomer_IdAndFoodItem_Id(
                         customerId,
-                        request.foodItemId()
-                )
+                        request.foodItemId())
                 .orElse(null);
 
         if (cartItem == null) {
@@ -153,8 +152,7 @@ public class CartService {
             cartItem = new CartItem(
                     customer,
                     foodItem,
-                    request.quantity()
-            );
+                    request.quantity());
 
         } else {
 
@@ -164,14 +162,10 @@ public class CartService {
             if (newQuantity > 99) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        "Maximum quantity per food item is 99."
-                );
+                        "Maximum quantity per food item is 99.");
             }
 
             cartItem.setQuantity(newQuantity);
-
-            // Customer is active in the cart again.
-            // Allow a new abandoned-cart reminder later.
             cartItem.setReminderSent(false);
         }
 
@@ -180,10 +174,34 @@ public class CartService {
         return getCart(customerId);
     }
 
-    // =====================================
-    // UPDATE CART ITEM QUANTITY
-    // =====================================
+    // REPLACE CART
+    // Removes old restaurant items and adds the selected food.
+    // The transaction rolls back if saving the new item fails.
+    @Transactional
+    public CartResponse replaceCartWithItem(
+            Long customerId,
+            AddCartItemRequest request) {
 
+        validateAddRequest(request);
+
+        Customer customer = getCustomer(customerId);
+        FoodItem foodItem = getAvailableFood(request.foodItemId());
+
+        // Validate everything before deleting the existing cart.
+        cartItemRepository.deleteByCustomer_Id(customerId);
+        cartItemRepository.flush();
+
+        CartItem newItem = new CartItem(
+                customer,
+                foodItem,
+                request.quantity());
+
+        cartItemRepository.saveAndFlush(newItem);
+
+        return getCart(customerId);
+    }
+
+    // UPDATE ITEM QUANTITY
     @Transactional
     public CartResponse updateItem(
             Long customerId,
@@ -194,10 +212,6 @@ public class CartService {
                 findCustomerCartItem(customerId, cartItemId);
 
         cartItem.setQuantity(request.quantity());
-
-        // Customer changed the cart.
-        // Reset the reminder so the customer can receive
-        // another reminder after the new inactivity period.
         cartItem.setReminderSent(false);
 
         cartItemRepository.saveAndFlush(cartItem);
@@ -205,10 +219,7 @@ public class CartService {
         return getCart(customerId);
     }
 
-    // =====================================
-    // REMOVE CART ITEM
-    // =====================================
-
+    // REMOVE ONE ITEM
     @Transactional
     public CartResponse removeItem(
             Long customerId,
@@ -223,10 +234,7 @@ public class CartService {
         return getCart(customerId);
     }
 
-    // =====================================
-    // CLEAR CART
-    // =====================================
-
+    // CLEAR COMPLETE CART
     @Transactional
     public CartResponse clearCart(Long customerId) {
 
@@ -236,10 +244,57 @@ public class CartService {
         return getCart(customerId);
     }
 
-    // =====================================
-    // FIND CUSTOMER CART ITEM
-    // =====================================
+    // VALIDATE ADD REQUEST
+    private void validateAddRequest(AddCartItemRequest request) {
 
+        if (request == null || request.foodItemId() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Please select a valid food item.");
+        }
+
+        if (request.quantity() < 1 || request.quantity() > 99) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Quantity must be between 1 and 99.");
+        }
+    }
+
+    // FIND CUSTOMER
+    private Customer getCustomer(Long customerId) {
+
+        return customerRepository.findById(customerId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Customer account not found."));
+    }
+
+    // FIND FOOD AND CHECK AVAILABILITY
+    private FoodItem getAvailableFood(Long foodItemId) {
+
+        FoodItem foodItem = foodItemRepository.findById(foodItemId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Food item not found."));
+
+        if (!foodItem.isAvailable()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "This food item is currently unavailable.");
+        }
+
+        if (foodItem.getRestaurant() == null
+                || foodItem.getRestaurant().getId() == null) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "This food item is not linked to a valid restaurant.");
+        }
+
+        return foodItem;
+    }
+
+    // FIND CUSTOMER'S CART ITEM
     private CartItem findCustomerCartItem(
             Long customerId,
             Long cartItemId) {
@@ -248,14 +303,10 @@ public class CartService {
                 .findByIdAndCustomer_Id(cartItemId, customerId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
-                        "Cart item not found."
-                ));
+                        "Cart item not found."));
     }
 
-    // =====================================
     // CONVERT CART ITEM TO RESPONSE
-    // =====================================
-
     private CartItemResponse toResponse(CartItem item) {
 
         FoodItem food = item.getFoodItem();
@@ -273,14 +324,10 @@ public class CartService {
                 price,
                 quantity,
                 roundMoney(price * quantity),
-                food.getImageUrl()
-        );
+                food.getImageUrl());
     }
 
-    // =====================================
-    // APPLY DATABASE COUPON
-    // =====================================
-
+    // APPLY COUPON
     @Transactional(readOnly = true)
     public CouponResponse applyCoupon(
             Long customerId,
@@ -292,18 +339,15 @@ public class CartService {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Please enter a coupon code."
-            );
+                    "Please enter a coupon code.");
         }
 
-        CartResponse cart = getCart(customerId);
-        double subtotal = cart.totalAmount();
+        double subtotal = getCart(customerId).totalAmount();
 
         if (subtotal <= 0) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Add food items to your cart before applying a coupon."
-            );
+                    "Add food items to your cart before applying a coupon.");
         }
 
         String code = request.code()
@@ -314,16 +358,14 @@ public class CartService {
                 .findByCodeIgnoreCase(code)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        "Invalid coupon code."
-                ));
+                        "Invalid coupon code."));
 
         LocalDateTime now = LocalDateTime.now();
 
         if (!coupon.isActive()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "This coupon is currently inactive."
-            );
+                    "This coupon is currently inactive.");
         }
 
         if (coupon.getValidFrom() != null
@@ -331,8 +373,7 @@ public class CartService {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "This coupon is not valid yet."
-            );
+                    "This coupon is not valid yet.");
         }
 
         if (coupon.getValidUntil() != null
@@ -340,8 +381,7 @@ public class CartService {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "This coupon has expired."
-            );
+                    "This coupon has expired.");
         }
 
         if (coupon.getUsageLimit() != null
@@ -349,8 +389,7 @@ public class CartService {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "This coupon has reached its usage limit."
-            );
+                    "This coupon has reached its usage limit.");
         }
 
         BigDecimal minimumAmount =
@@ -365,19 +404,16 @@ public class CartService {
                     HttpStatus.BAD_REQUEST,
                     "Minimum order amount for " + code
                             + " is Rs. "
-                            + roundMoney(minimumOrder)
-                            + "."
-            );
+                            + roundMoney(minimumOrder) + ".");
         }
 
         if (coupon.getDiscountValue() == null
                 || coupon.getDiscountValue()
-                .compareTo(BigDecimal.ZERO) <= 0) {
+                        .compareTo(BigDecimal.ZERO) <= 0) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "This coupon has an invalid discount value."
-            );
+                    "This coupon has an invalid discount value.");
         }
 
         double discountValue =
@@ -394,18 +430,15 @@ public class CartService {
             if (discountValue > 100) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        "Invalid percentage discount."
-                );
+                        "Invalid percentage discount.");
             }
 
-            discount =
-                    subtotal * discountValue / 100.0;
+            discount = subtotal * discountValue / 100.0;
 
             if (coupon.getMaximumDiscount() != null) {
                 discount = Math.min(
                         discount,
-                        coupon.getMaximumDiscount().doubleValue()
-                );
+                        coupon.getMaximumDiscount().doubleValue());
             }
 
         } else if ("FIXED".equals(discountType)) {
@@ -416,12 +449,11 @@ public class CartService {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Unsupported coupon discount type."
-            );
+                    "Unsupported coupon discount type.");
         }
 
-        discount =
-                roundMoney(Math.min(discount, subtotal));
+        discount = roundMoney(
+                Math.min(discount, subtotal));
 
         double finalTotal =
                 roundMoney(subtotal - discount);
@@ -431,14 +463,10 @@ public class CartService {
                 subtotal,
                 discount,
                 finalTotal,
-                "Coupon applied successfully."
-        );
+                "Coupon applied successfully.");
     }
 
-    // =====================================
-    // RECORD SUCCESSFUL COUPON USAGE
-    // =====================================
-
+    // RECORD COUPON USAGE
     @Transactional
     public void recordCouponUsage(String code) {
 
@@ -450,24 +478,16 @@ public class CartService {
                 .findByCodeIgnoreCaseForUpdate(code.trim())
                 .orElse(null);
 
-        // An Admin may have removed the coupon after
-        // an order was placed.
-        // Do not prevent an already-paid order from being confirmed.
         if (coupon == null) {
             return;
         }
 
-        coupon.setUsedCount(
-                coupon.getUsedCount() + 1
-        );
+        coupon.setUsedCount(coupon.getUsedCount() + 1);
 
         couponRepository.save(coupon);
     }
 
-    // =====================================
-    // ROUND MONEY
-    // =====================================
-
+    // ROUND MONEY TO TWO DECIMAL PLACES
     private double roundMoney(double amount) {
         return Math.round(amount * 100.0) / 100.0;
     }

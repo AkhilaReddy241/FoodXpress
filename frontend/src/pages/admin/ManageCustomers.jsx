@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -5,13 +6,10 @@ const API_BASE_URL = import.meta.env.DEV
   ? "http://localhost:8080"
   : "https://foodxpress-fmpb.onrender.com";
 
-// Format the actual address fields returned by the backend.
 const formatCustomerAddress = (address) => {
   if (!address) return "";
 
-  if (typeof address === "string") {
-    return address;
-  }
+  if (typeof address === "string") return address;
 
   return [
     address.recipientName,
@@ -25,18 +23,39 @@ const formatCustomerAddress = (address) => {
     .join(", ");
 };
 
-// Get all saved customer addresses.
 const getCustomerAddresses = (customer) => {
   if (!customer) return [];
 
-  if (
-    Array.isArray(customer.addresses) &&
-    customer.addresses.length > 0
-  ) {
-    return customer.addresses;
+  return Array.isArray(customer.addresses)
+    ? customer.addresses
+    : [];
+};
+
+const getCustomerStatus = (customer) => {
+  if (customer.deleted === true) return "DELETED";
+  if (customer.active === true) return "ACTIVE";
+  return "BLOCKED";
+};
+
+const getStatusStyle = (status) => {
+  if (status === "ACTIVE") {
+    return {
+      background: "#d1e7dd",
+      color: "#0f5132",
+    };
   }
 
-  return [];
+  if (status === "DELETED") {
+    return {
+      background: "#e9d5ff",
+      color: "#581c87",
+    };
+  }
+
+  return {
+    background: "#f8d7da",
+    color: "#842029",
+  };
 };
 
 function ManageCustomers() {
@@ -54,18 +73,18 @@ function ManageCustomers() {
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
 
-  const clearAdminSession = () => {
+  const clearAdminSession = useCallback(() => {
     localStorage.removeItem("adminToken");
     localStorage.removeItem("adminName");
     localStorage.removeItem("adminEmail");
     navigate("/admin/login", { replace: true });
-  };
+  }, [navigate]);
 
   const loadCustomers = useCallback(async () => {
     const token = localStorage.getItem("adminToken");
 
     if (!token) {
-      navigate("/admin/login", { replace: true });
+      clearAdminSession();
       return;
     }
 
@@ -103,7 +122,7 @@ function ManageCustomers() {
     } finally {
       setLoading(false);
     }
-  }, [navigate]);
+  }, [clearAdminSession]);
 
   useEffect(() => {
     loadCustomers();
@@ -124,10 +143,10 @@ function ManageCustomers() {
           String(value ?? "").toLowerCase().includes(searchText)
         );
 
+      const status = getCustomerStatus(customer);
+
       const matchesFilter =
-        filter === "ALL" ||
-        (filter === "ACTIVE" && customer.active === true) ||
-        (filter === "BLOCKED" && customer.active === false);
+        filter === "ALL" || status === filter;
 
       return matchesSearch && matchesFilter;
     });
@@ -141,13 +160,20 @@ function ManageCustomers() {
       return;
     }
 
+    const currentCustomer = customers.find(
+      (customer) => customer.id === customerId
+    );
+
+    if (!currentCustomer || currentCustomer.deleted === true) {
+      setError("Deleted customers cannot be activated or blocked.");
+      return;
+    }
+
     const confirmed = window.confirm(
       `Are you sure you want to ${label.toLowerCase()} this customer?`
     );
 
-    if (!confirmed) {
-      return;
-    }
+    if (!confirmed) return;
 
     setBusyId(customerId);
     setError("");
@@ -174,17 +200,22 @@ function ManageCustomers() {
 
       if (!response.ok) {
         throw new Error(
-          data.message || `Unable to ${label.toLowerCase()} customer.`
+          data.message ||
+            `Unable to ${label.toLowerCase()} customer.`
         );
       }
 
       setSuccess(`Customer ${label.toLowerCase()} successful.`);
+
       await loadCustomers();
 
       if (selectedCustomer?.id === customerId) {
         setSelectedCustomer((previous) =>
           previous
-            ? { ...previous, active: action === "activate" }
+            ? {
+                ...previous,
+                active: action === "activate",
+              }
             : previous
         );
       }
@@ -240,27 +271,40 @@ function ManageCustomers() {
     }
   };
 
+  // Statistics
   const totalCustomers = customers.length;
 
   const activeCustomers = customers.filter(
-    (customer) => customer.active === true
+    (customer) =>
+      customer.active === true &&
+      customer.deleted !== true
   ).length;
 
   const blockedCustomers = customers.filter(
-    (customer) => customer.active === false
+    (customer) =>
+      customer.active === false &&
+      customer.deleted !== true
+  ).length;
+
+  const deletedCustomers = customers.filter(
+    (customer) => customer.deleted === true
   ).length;
 
   const handleLogout = () => {
     localStorage.removeItem("adminToken");
     localStorage.removeItem("adminName");
     localStorage.removeItem("adminEmail");
+
     navigate("/admin/login", { replace: true });
   };
 
   return (
     <div
       className="admin-customers-responsive"
-      style={{ minHeight: "100vh", background: "#f8f5ff" }}
+      style={{
+        minHeight: "100vh",
+        background: "#f8f5ff",
+      }}
     >
       <style>{`
         .admin-customers-responsive {
@@ -313,6 +357,10 @@ function ManageCustomers() {
 
         .admin-customers-responsive .modal-body p {
           overflow-wrap: anywhere;
+        }
+
+        .admin-customers-responsive .analytics-button {
+          white-space: nowrap;
         }
 
         @media (max-width: 767.98px) {
@@ -374,6 +422,10 @@ function ManageCustomers() {
 
           .admin-customers-responsive .btn {
             max-width: 100%;
+          }
+
+          .admin-customers-responsive .analytics-button {
+            width: 100%;
           }
 
           .admin-customers-responsive .modal {
@@ -446,7 +498,8 @@ function ManageCustomers() {
         style={{ background: "#351078" }}
       >
         <span className="navbar-brand fw-bold">
-          <span style={{ color: "#ff8a00" }}>♨</span> Food Xpress Admin
+          <span style={{ color: "#ff8a00" }}>♨</span>{" "}
+          Food Xpress Admin
         </span>
 
         <button
@@ -458,10 +511,14 @@ function ManageCustomers() {
       </nav>
 
       <div className="container-fluid p-3 p-md-4">
+
         {/* Page Heading */}
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
           <div>
-            <h3 className="fw-bold mb-1" style={{ color: "#351078" }}>
+            <h3
+              className="fw-bold mb-1"
+              style={{ color: "#351078" }}
+            >
               Manage Customers
             </h3>
 
@@ -470,7 +527,18 @@ function ManageCustomers() {
             </p>
           </div>
 
-          <div className="d-flex gap-2">
+          <div className="d-flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn text-white analytics-button"
+              style={{ background: "#641bc2" }}
+              onClick={() =>
+                navigate("/admin/customers/analytics")
+              }
+            >
+              📊 View Analytics
+            </button>
+
             <button
               className="btn text-white"
               style={{ background: "#641bc2" }}
@@ -504,11 +572,20 @@ function ManageCustomers() {
               label: "Blocked Customers",
               value: blockedCustomers,
             },
+            {
+              label: "Deleted Customers",
+              value: deletedCustomers,
+            },
           ].map((item) => (
-            <div className="col-12 col-md-4" key={item.label}>
+            <div
+              className="col-12 col-sm-6 col-xl-3"
+              key={item.label}
+            >
               <div className="card border-0 shadow-sm h-100">
                 <div className="card-body">
-                  <p className="text-muted small mb-2">{item.label}</p>
+                  <p className="text-muted small mb-2">
+                    {item.label}
+                  </p>
 
                   <h3
                     className="fw-bold mb-0"
@@ -558,6 +635,7 @@ function ManageCustomers() {
                   <option value="ALL">All Customers</option>
                   <option value="ACTIVE">Active Customers</option>
                   <option value="BLOCKED">Blocked Customers</option>
+                  <option value="DELETED">Deleted Customers</option>
                 </select>
               </div>
             </div>
@@ -567,7 +645,10 @@ function ManageCustomers() {
         {/* Customers Table */}
         <div className="card border-0 shadow-sm">
           <div className="card-header bg-white py-3">
-            <h5 className="mb-0" style={{ color: "#351078" }}>
+            <h5
+              className="mb-0"
+              style={{ color: "#351078" }}
+            >
               Customer List ({filteredCustomers.length})
             </h5>
           </div>
@@ -595,89 +676,90 @@ function ManageCustomers() {
                   </thead>
 
                   <tbody>
-                    {filteredCustomers.map((customer) => (
-                      <tr key={customer.id}>
-                        <td className="ps-3">
-                          <div className="fw-semibold">
-                            {customer.name || "—"}
-                          </div>
+                    {filteredCustomers.map((customer) => {
+                      const status = getCustomerStatus(customer);
 
-                          <small className="text-muted">
-                            ID: {customer.id}
-                          </small>
-                        </td>
+                      return (
+                        <tr key={customer.id}>
+                          <td className="ps-3">
+                            <div className="fw-semibold">
+                              {customer.name || "—"}
+                            </div>
 
-                        <td>{customer.email || "—"}</td>
+                            <small className="text-muted">
+                              ID: {customer.id}
+                            </small>
+                          </td>
 
-                        <td>{customer.phone || "—"}</td>
+                          <td>{customer.email || "—"}</td>
+                          <td>{customer.phone || "—"}</td>
 
-                        <td>
-                          <span
-                            className="badge rounded-pill px-3 py-2"
-                            style={
-                              customer.active
-                                ? {
-                                    background: "#d1e7dd",
-                                    color: "#0f5132",
-                                  }
-                                : {
-                                    background: "#f8d7da",
-                                    color: "#842029",
-                                  }
-                            }
-                          >
-                            {customer.active ? "ACTIVE" : "BLOCKED"}
-                          </span>
-                        </td>
-
-                        <td>
-                          <div className="d-flex flex-wrap justify-content-center gap-2">
-                            <button
-                              className="btn btn-sm btn-info text-white"
-                              onClick={() =>
-                                viewCustomerDetails(customer.id)
-                              }
+                          <td>
+                            <span
+                              className="badge rounded-pill px-3 py-2"
+                              style={getStatusStyle(status)}
                             >
-                              View
-                            </button>
+                              {status}
+                            </span>
+                          </td>
 
-                            {customer.active ? (
+                          <td>
+                            <div className="d-flex flex-wrap justify-content-center gap-2">
                               <button
-                                className="btn btn-sm btn-danger"
-                                disabled={busyId === customer.id}
+                                className="btn btn-sm btn-info text-white"
                                 onClick={() =>
-                                  performAction(
-                                    customer.id,
-                                    "block",
-                                    "Block"
-                                  )
+                                  viewCustomerDetails(customer.id)
                                 }
                               >
-                                {busyId === customer.id
-                                  ? "Updating..."
-                                  : "Block"}
+                                View
                               </button>
-                            ) : (
-                              <button
-                                className="btn btn-sm btn-success"
-                                disabled={busyId === customer.id}
-                                onClick={() =>
-                                  performAction(
-                                    customer.id,
-                                    "activate",
-                                    "Activate"
-                                  )
-                                }
-                              >
-                                {busyId === customer.id
-                                  ? "Updating..."
-                                  : "Activate"}
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+
+                              {status === "ACTIVE" && (
+                                <button
+                                  className="btn btn-sm btn-danger"
+                                  disabled={busyId === customer.id}
+                                  onClick={() =>
+                                    performAction(
+                                      customer.id,
+                                      "block",
+                                      "Block"
+                                    )
+                                  }
+                                >
+                                  {busyId === customer.id
+                                    ? "Updating..."
+                                    : "Block"}
+                                </button>
+                              )}
+
+                              {status === "BLOCKED" && (
+                                <button
+                                  className="btn btn-sm btn-success"
+                                  disabled={busyId === customer.id}
+                                  onClick={() =>
+                                    performAction(
+                                      customer.id,
+                                      "activate",
+                                      "Activate"
+                                    )
+                                  }
+                                >
+                                  {busyId === customer.id
+                                    ? "Updating..."
+                                    : "Activate"}
+                                </button>
+                              )}
+
+                              {status === "DELETED" && (
+                                <span className="text-muted small align-self-center">
+                                  No actions available
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -705,7 +787,9 @@ function ManageCustomers() {
                 className="modal-header text-white"
                 style={{ background: "#351078" }}
               >
-                <h5 className="modal-title">Customer Details</h5>
+                <h5 className="modal-title">
+                  Customer Details
+                </h5>
 
                 <button
                   type="button"
@@ -764,7 +848,8 @@ function ManageCustomers() {
                                     className="fw-semibold"
                                     style={{ color: "#351078" }}
                                   >
-                                    {address.label || `Address ${index + 1}`}
+                                    {address.label ||
+                                      `Address ${index + 1}`}
                                   </span>
 
                                   {address.defaultAddress && (
@@ -794,20 +879,21 @@ function ManageCustomers() {
                         )}
                       </div>
 
-                      <p className="mb-0">
-                        <strong>Status:</strong>{" "}
-                        <span
-                          className={`badge ${
-                            selectedCustomer.active
-                              ? "bg-success"
-                              : "bg-danger"
-                          }`}
-                        >
-                          {selectedCustomer.active
-                            ? "ACTIVE"
-                            : "BLOCKED"}
-                        </span>
-                      </p>
+                      {(() => {
+                        const status = getCustomerStatus(selectedCustomer);
+
+                        return (
+                          <p className="mb-0">
+                            <strong>Status:</strong>{" "}
+                            <span
+                              className="badge rounded-pill px-3 py-2"
+                              style={getStatusStyle(status)}
+                            >
+                              {status}
+                            </span>
+                          </p>
+                        );
+                      })()}
                     </>
                   )
                 )}

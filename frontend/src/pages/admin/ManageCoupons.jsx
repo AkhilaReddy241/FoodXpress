@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -527,571 +526,729 @@ function ManageCoupons() {
   ];
 
   // =====================================
-  // SIDEBAR
+  // MAIN UI
   // =====================================
 
   return (
-    <div className="container-fluid p-0 min-vh-100 d-flex flex-column">
-      <div className="row g-0 flex-grow-1">
+    <div className="min-vh-100 d-flex flex-column bg-light">
 
-        {/* LEFT SIDEBAR */}
+      {/* TOP NAVBAR */}
 
-        <aside
-          className="col-12 col-md-3 col-lg-2 text-white d-flex flex-column"
-          style={{ background: "#351078" }}
-        >
-          <div className="p-3 p-lg-4 border-bottom border-light border-opacity-25">
-            <h4 className="fw-bold mb-1 text-nowrap">
+      <nav
+        className="navbar navbar-expand-lg shadow-sm"
+        style={{ background: "#351078" }}
+      >
+        <div className="container-fluid px-3 px-lg-4">
+
+          <button
+            type="button"
+            className="navbar-brand btn btn-link text-decoration-none p-0"
+            onClick={() => navigate("/admin/dashboard")}
+          >
+            <span className="fw-bold fs-4 text-white">
               <span style={{ color: "#ff8a00" }}>♨</span>{" "}
               Food <span style={{ color: "#c99bff" }}>Xpress</span>
-            </h4>
-            <span className="badge bg-primary">ADMIN PANEL</span>
-          </div>
+            </span>
+          </button>
 
-          <div className="p-3 border-bottom border-light border-opacity-25">
-            <strong className="d-block">{adminName}</strong>
-            <small className="text-white-50">Administrator</small>
-          </div>
+          <div className="d-flex align-items-center gap-2 ms-auto">
 
-          <div className="p-3">
-            <small className="text-uppercase text-white-50 fw-bold">
-              Main Menu
-            </small>
-          </div>
+            <span className="text-white d-none d-md-inline">
+              Welcome, <strong>{adminName}</strong>
+            </span>
 
-          <nav className="nav nav-pills flex-column px-2 gap-2">
             <button
-              className="nav-link text-start text-white"
+              className="btn btn-light btn-sm fw-semibold"
               onClick={() => navigate("/admin/dashboard")}
             >
-              🏠 Dashboard
+              ← Back to Dashboard
             </button>
 
-            <button
-              className="nav-link text-start text-white"
-              onClick={() => navigate("/admin/restaurants")}
-            >
-              🏪 Restaurants
-            </button>
-
-            <button
-              className="nav-link text-start text-white"
-              onClick={() => navigate("/admin/customers")}
-            >
-              👥 Customers
-            </button>
-
-            <button
-              className="nav-link text-start text-white"
-              onClick={() => navigate("/admin/orders")}
-            >
-              🛒 Orders
-            </button>
-
-            <button
-              className="nav-link text-start text-white"
-              onClick={() => navigate("/admin/food-categories")}
-            >
-              🍽️ Food Categories
-            </button>
-
-            <button
-              className="nav-link active text-start"
-              style={{ background: "#641bc2" }}
-            >
-              🎟️ Coupons & Offers
-            </button>
-          </nav>
-
-          <div className="mt-auto p-3 border-top border-light border-opacity-25">
-            <button
-              className="btn btn-outline-light w-100"
-              onClick={clearAdminSession}
-            >
-              ↪ Logout
-            </button>
           </div>
-        </aside>
+        </div>
+      </nav>
 
-        {/* MAIN CONTENT */}
+      {/* MAIN CONTENT */}
 
-        <div className="col-12 col-md-9 col-lg-10 d-flex flex-column bg-light">
+      <main className="container-fluid p-3 p-lg-4 flex-grow-1">
 
-          {/* TOP HEADER */}
+        {/* PAGE HEADER */}
 
-          <header className="bg-white shadow-sm px-3 px-lg-4 py-3">
+        <div className="card border-0 shadow-sm mb-4">
+          <div className="card-body p-3 p-lg-4">
+
             <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
+
               <div>
-                <h5 className="fw-bold mb-1" style={{ color: "#351078" }}>
+                <h3
+                  className="fw-bold mb-1"
+                  style={{ color: "#351078" }}
+                >
                   Coupons & Offers
-                </h5>
-                <small className="text-muted">
+                </h3>
+
+                <p className="text-muted mb-0">
                   Create and manage customer promotions.
-                </small>
+                </p>
               </div>
 
-              <button
-                className="btn btn-outline-primary"
-                onClick={loadCoupons}
-                disabled={loading}
-              >
-                {loading ? "Refreshing..." : "↻ Refresh"}
-              </button>
-            </div>
-          </header>
+              
 
-          <main className="container-fluid p-3 p-lg-4 flex-grow-1">
+              <div className="d-flex flex-wrap gap-2">
+  <button
+    className="btn text-white"
+    style={{ background: "#641bc2" }}
+    onClick={() => navigate("/admin/coupons/analytics")}
+  >
+    📊 View Analytics
+  </button>
 
-            {/* MESSAGES */}
+  <button
+    className="btn btn-outline-primary"
+    onClick={loadCoupons}
+    disabled={loading}
+  >
+    {loading ? "Refreshing..." : "↻ Refresh"}
+  </button>
+</div>
 
-            {error && (
-              <div className="alert alert-danger alert-dismissible">
-                {error}
-                <button
-                  type="button"
-                  className="btn-close"
-                  onClick={() => setError("")}
-                  aria-label="Close"
-                ></button>
-              </div>
-            )}
-
-            {success && (
-              <div className="alert alert-success alert-dismissible">
-                {success}
-                <button
-                  type="button"
-                  className="btn-close"
-                  onClick={() => setSuccess("")}
-                  aria-label="Close"
-                ></button>
-              </div>
-            )}
-
-            {/* STATISTICS */}
-
-            <div className="row g-3 mb-4">
-              {statistics.map((item) => (
-                <div className="col-6 col-lg" key={item.title}>
-                  <div className="card border-0 shadow-sm h-100">
-                    <div className="card-body">
-                      <div className="d-flex justify-content-between align-items-center gap-2">
-                        <div>
-                          <p className="small text-muted mb-2">
-                            {item.title}
-                          </p>
-                          <h3
-                            className="fw-bold mb-0"
-                            style={{ color: item.color }}
-                          >
-                            {loading ? "..." : item.value}
-                          </h3>
-                        </div>
-                        <span className="fs-3">{item.icon}</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
             </div>
 
-            {/* ADD / EDIT COUPON FORM */}
+          </div>
+        </div>
 
-            <div className="card border-0 shadow-sm mb-4">
-              <div className="card-header bg-white py-3">
-                <h5 className="fw-bold mb-0" style={{ color: "#351078" }}>
-                  {editingId ? "Edit Coupon" : "Create New Coupon"}
-                </h5>
-              </div>
+        {/* MESSAGES */}
 
-              <div className="card-body p-3 p-lg-4">
-                <form onSubmit={handleSubmit}>
-                  <div className="row g-3">
+        {error && (
+          <div className="alert alert-danger alert-dismissible">
+            {error}
 
-                    <div className="col-md-4">
-                      <label className="form-label fw-semibold">
-                        Coupon Code *
-                      </label>
-                      <input
-                        type="text"
-                        name="code"
-                        className="form-control text-uppercase"
-                        placeholder="Example: FOOD10"
-                        maxLength={30}
-                        value={form.code}
-                        onChange={handleFormChange}
-                        required
-                      />
-                    </div>
+            <button
+              type="button"
+              className="btn-close"
+              onClick={() => setError("")}
+              aria-label="Close"
+            ></button>
+          </div>
+        )}
 
-                    <div className="col-md-4">
-                      <label className="form-label fw-semibold">
-                        Discount Type *
-                      </label>
-                      <select
-                        name="discountType"
-                        className="form-select"
-                        value={form.discountType}
-                        onChange={handleFormChange}
-                        required
+        {success && (
+          <div className="alert alert-success alert-dismissible">
+            {success}
+
+            <button
+              type="button"
+              className="btn-close"
+              onClick={() => setSuccess("")}
+              aria-label="Close"
+            ></button>
+          </div>
+        )}
+
+        {/* STATISTICS */}
+
+        <div className="row g-3 mb-4">
+
+          {statistics.map((item) => (
+            <div className="col-6 col-lg" key={item.title}>
+
+              <div className="card border-0 shadow-sm h-100">
+
+                <div className="card-body">
+
+                  <div className="d-flex justify-content-between align-items-center gap-2">
+
+                    <div>
+                      <p className="small text-muted mb-2">
+                        {item.title}
+                      </p>
+
+                      <h3
+                        className="fw-bold mb-0"
+                        style={{ color: item.color }}
                       >
-                        <option value="PERCENTAGE">
-                          Percentage (%)
-                        </option>
-                        <option value="FIXED">
-                          Fixed Amount (₹)
-                        </option>
-                      </select>
+                        {loading ? "..." : item.value}
+                      </h3>
                     </div>
 
-                    <div className="col-md-4">
-                      <label className="form-label fw-semibold">
-                        Discount Value *
-                      </label>
-                      <input
-                        type="number"
-                        name="discountValue"
-                        className="form-control"
-                        min="0.01"
-                        max={
-                          form.discountType === "PERCENTAGE"
-                            ? "100"
-                            : undefined
-                        }
-                        step="0.01"
-                        value={form.discountValue}
-                        onChange={handleFormChange}
-                        required
-                      />
-                    </div>
-
-                    <div className="col-md-4">
-                      <label className="form-label fw-semibold">
-                        Minimum Order Amount (₹)
-                      </label>
-                      <input
-                        type="number"
-                        name="minimumOrderAmount"
-                        className="form-control"
-                        min="0"
-                        step="0.01"
-                        value={form.minimumOrderAmount}
-                        onChange={handleFormChange}
-                      />
-                    </div>
-
-                    <div className="col-md-4">
-                      <label className="form-label fw-semibold">
-                        Maximum Discount (₹)
-                      </label>
-                      <input
-                        type="number"
-                        name="maximumDiscount"
-                        className="form-control"
-                        min="0.01"
-                        step="0.01"
-                        placeholder="Optional"
-                        value={form.maximumDiscount}
-                        onChange={handleFormChange}
-                      />
-                    </div>
-
-                    <div className="col-md-4">
-                      <label className="form-label fw-semibold">
-                        Usage Limit
-                      </label>
-                      <input
-                        type="number"
-                        name="usageLimit"
-                        className="form-control"
-                        min="1"
-                        placeholder="Unlimited"
-                        value={form.usageLimit}
-                        onChange={handleFormChange}
-                      />
-                    </div>
-
-                    <div className="col-md-6">
-                      <label className="form-label fw-semibold">
-                        Valid From
-                      </label>
-                      <input
-                        type="datetime-local"
-                        name="validFrom"
-                        className="form-control"
-                        value={form.validFrom}
-                        onChange={handleFormChange}
-                      />
-                    </div>
-
-                    <div className="col-md-6">
-                      <label className="form-label fw-semibold">
-                        Valid Until
-                      </label>
-                      <input
-                        type="datetime-local"
-                        name="validUntil"
-                        className="form-control"
-                        value={form.validUntil}
-                        onChange={handleFormChange}
-                      />
-                    </div>
-
-                    <div className="col-12">
-                      <label className="form-label fw-semibold">
-                        Description
-                      </label>
-                      <textarea
-                        name="description"
-                        className="form-control"
-                        rows="2"
-                        placeholder="Describe the coupon offer..."
-                        value={form.description}
-                        onChange={handleFormChange}
-                      ></textarea>
-                    </div>
-
-                    <div className="col-12">
-                      <div className="form-check form-switch">
-                        <input
-                          type="checkbox"
-                          name="active"
-                          id="couponActive"
-                          className="form-check-input"
-                          checked={form.active}
-                          onChange={handleFormChange}
-                        />
-                        <label
-                          className="form-check-label fw-semibold"
-                          htmlFor="couponActive"
-                        >
-                          Activate coupon
-                        </label>
-                      </div>
-                    </div>
-
-                    <div className="col-12 d-flex flex-wrap gap-2">
-                      <button
-                        type="submit"
-                        className="btn text-white"
-                        style={{ background: "#641bc2" }}
-                        disabled={saving}
-                      >
-                        {saving
-                          ? "Saving..."
-                          : editingId
-                            ? "Update Coupon"
-                            : "+ Create Coupon"}
-                      </button>
-
-                      {editingId && (
-                        <button
-                          type="button"
-                          className="btn btn-outline-secondary"
-                          onClick={resetForm}
-                          disabled={saving}
-                        >
-                          Cancel Edit
-                        </button>
-                      )}
-                    </div>
+                    <span className="fs-3">
+                      {item.icon}
+                    </span>
 
                   </div>
-                </form>
-              </div>
-            </div>
 
-            {/* COUPON SEARCH AND FILTER */}
-
-            <div className="card border-0 shadow-sm mb-4">
-              <div className="card-body">
-                <div className="row g-3">
-                  <div className="col-md-8">
-                    <input
-                      type="search"
-                      className="form-control"
-                      placeholder="Search coupon code or description..."
-                      value={search}
-                      onChange={(event) => setSearch(event.target.value)}
-                    />
-                  </div>
-
-                  <div className="col-md-4">
-                    <select
-                      className="form-select"
-                      value={statusFilter}
-                      onChange={(event) => setStatusFilter(event.target.value)}
-                    >
-                      <option value="ALL">All Coupons</option>
-                      <option value="ACTIVE">Active</option>
-                      <option value="INACTIVE">Inactive</option>
-                      <option value="UPCOMING">Upcoming</option>
-                      <option value="EXPIRED">Expired</option>
-                    </select>
-                  </div>
                 </div>
-              </div>
-            </div>
 
-            {/* COUPON TABLE */}
-
-            <div className="card border-0 shadow-sm">
-              <div className="card-header bg-white py-3">
-                <h5 className="fw-bold mb-0" style={{ color: "#351078" }}>
-                  All Coupons ({filteredCoupons.length})
-                </h5>
               </div>
 
-              <div className="card-body p-0">
-                {loading ? (
-                  <div className="text-center p-5 text-muted">
-                    Loading coupons...
-                  </div>
-                ) : filteredCoupons.length === 0 ? (
-                  <div className="text-center p-5 text-muted">
-                    {coupons.length === 0
-                      ? "No coupons found. Create your first coupon above."
-                      : "No coupons match your search or filter."}
-                  </div>
-                ) : (
-                  <div className="table-responsive">
-                    <table className="table table-hover align-middle mb-0">
-                      <thead className="table-light">
-                        <tr>
-                          <th className="ps-3">Code</th>
-                          <th>Discount</th>
-                          <th>Minimum Order</th>
-                          <th>Usage</th>
-                          <th>Validity</th>
-                          <th>Status</th>
-                          <th className="text-center">Actions</th>
-                        </tr>
-                      </thead>
-
-                      <tbody>
-                        {filteredCoupons.map((coupon) => {
-                          const status = getCouponStatus(coupon);
-
-                          return (
-                            <tr key={coupon.id}>
-                              <td className="ps-3">
-                                <strong className="text-primary">
-                                  {coupon.code}
-                                </strong>
-                                <small className="d-block text-muted">
-                                  {coupon.description || "No description"}
-                                </small>
-                              </td>
-
-                              <td className="fw-semibold">
-                                {coupon.discountType === "PERCENTAGE"
-                                  ? `${coupon.discountValue}%`
-                                  : `₹${coupon.discountValue}`}
-                                {coupon.maximumDiscount &&
-                                  coupon.discountType === "PERCENTAGE" && (
-                                    <small className="d-block text-muted">
-                                      Max ₹{coupon.maximumDiscount}
-                                    </small>
-                                  )}
-                              </td>
-
-                              <td>
-                                ₹{Number(coupon.minimumOrderAmount || 0).toFixed(2)}
-                              </td>
-
-                              <td>
-                                {coupon.usedCount || 0} /{" "}
-                                {coupon.usageLimit ?? "Unlimited"}
-                              </td>
-
-                              <td>
-                                <small className="d-block">
-                                  From: {formatDateTime(coupon.validFrom)}
-                                </small>
-                                <small className="d-block">
-                                  Until: {formatDateTime(coupon.validUntil)}
-                                </small>
-                              </td>
-
-                              <td>
-                                <span className={`badge ${getStatusClass(status)}`}>
-                                  {status}
-                                </span>
-                              </td>
-
-                              <td>
-                                <div className="d-flex flex-wrap justify-content-center gap-2">
-                                  <button
-                                    type="button"
-                                    className="btn btn-sm btn-warning"
-                                    onClick={() => handleEdit(coupon)}
-                                    disabled={actionId === coupon.id}
-                                  >
-                                    Edit
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    className={`btn btn-sm ${
-                                      coupon.active
-                                        ? "btn-secondary"
-                                        : "btn-success"
-                                    }`}
-                                    onClick={() => handleToggleStatus(coupon)}
-                                    disabled={actionId === coupon.id}
-                                  >
-                                    {actionId === coupon.id
-                                      ? "Please wait..."
-                                      : coupon.active
-                                        ? "Deactivate"
-                                        : "Activate"}
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    className="btn btn-sm btn-danger"
-                                    onClick={() => handleDelete(coupon)}
-                                    disabled={actionId === coupon.id}
-                                  >
-                                    Delete
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
             </div>
-
-          </main>
-
-          {/* FOOTER */}
-
-          <footer
-            className="py-3 px-3 px-lg-4 text-white mt-auto"
-            style={{ background: "#351078" }}
-          >
-            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
-              <span className="small">
-                <span style={{ color: "#ff8a00" }}>♨</span> Food Xpress Admin Panel
-              </span>
-
-              <span className="small">
-                Coupons & Offers Management
-              </span>
-
-              <span className="small">
-                © {new Date().getFullYear()} Food Xpress
-              </span>
-            </div>
-          </footer>
+          ))}
 
         </div>
-      </div>
+
+        {/* ADD / EDIT COUPON FORM */}
+
+        <div className="card border-0 shadow-sm mb-4">
+
+          <div className="card-header bg-white py-3">
+
+            <h5
+              className="fw-bold mb-0"
+              style={{ color: "#351078" }}
+            >
+              {editingId
+                ? "Edit Coupon"
+                : "Create New Coupon"}
+            </h5>
+
+          </div>
+
+          <div className="card-body p-3 p-lg-4">
+
+            <form onSubmit={handleSubmit}>
+
+              <div className="row g-3">
+
+                <div className="col-md-4">
+                  <label className="form-label fw-semibold">
+                    Coupon Code *
+                  </label>
+
+                  <input
+                    type="text"
+                    name="code"
+                    className="form-control text-uppercase"
+                    placeholder="Example: FOOD10"
+                    maxLength={30}
+                    value={form.code}
+                    onChange={handleFormChange}
+                    required
+                  />
+                </div>
+
+                <div className="col-md-4">
+                  <label className="form-label fw-semibold">
+                    Discount Type *
+                  </label>
+
+                  <select
+                    name="discountType"
+                    className="form-select"
+                    value={form.discountType}
+                    onChange={handleFormChange}
+                    required
+                  >
+                    <option value="PERCENTAGE">
+                      Percentage (%)
+                    </option>
+
+                    <option value="FIXED">
+                      Fixed Amount (₹)
+                    </option>
+                  </select>
+                </div>
+
+                <div className="col-md-4">
+                  <label className="form-label fw-semibold">
+                    Discount Value *
+                  </label>
+
+                  <input
+                    type="number"
+                    name="discountValue"
+                    className="form-control"
+                    min="0.01"
+                    max={
+                      form.discountType === "PERCENTAGE"
+                        ? "100"
+                        : undefined
+                    }
+                    step="0.01"
+                    value={form.discountValue}
+                    onChange={handleFormChange}
+                    required
+                  />
+                </div>
+
+                <div className="col-md-4">
+                  <label className="form-label fw-semibold">
+                    Minimum Order Amount (₹)
+                  </label>
+
+                  <input
+                    type="number"
+                    name="minimumOrderAmount"
+                    className="form-control"
+                    min="0"
+                    step="0.01"
+                    value={form.minimumOrderAmount}
+                    onChange={handleFormChange}
+                  />
+                </div>
+
+                <div className="col-md-4">
+                  <label className="form-label fw-semibold">
+                    Maximum Discount (₹)
+                  </label>
+
+                  <input
+                    type="number"
+                    name="maximumDiscount"
+                    className="form-control"
+                    min="0.01"
+                    step="0.01"
+                    placeholder="Optional"
+                    value={form.maximumDiscount}
+                    onChange={handleFormChange}
+                  />
+                </div>
+
+                <div className="col-md-4">
+                  <label className="form-label fw-semibold">
+                    Usage Limit
+                  </label>
+
+                  <input
+                    type="number"
+                    name="usageLimit"
+                    className="form-control"
+                    min="1"
+                    placeholder="Unlimited"
+                    value={form.usageLimit}
+                    onChange={handleFormChange}
+                  />
+                </div>
+
+                <div className="col-md-6">
+                  <label className="form-label fw-semibold">
+                    Valid From
+                  </label>
+
+                  <input
+                    type="datetime-local"
+                    name="validFrom"
+                    className="form-control"
+                    value={form.validFrom}
+                    onChange={handleFormChange}
+                  />
+                </div>
+
+                <div className="col-md-6">
+                  <label className="form-label fw-semibold">
+                    Valid Until
+                  </label>
+
+                  <input
+                    type="datetime-local"
+                    name="validUntil"
+                    className="form-control"
+                    value={form.validUntil}
+                    onChange={handleFormChange}
+                  />
+                </div>
+
+                <div className="col-12">
+                  <label className="form-label fw-semibold">
+                    Description
+                  </label>
+
+                  <textarea
+                    name="description"
+                    className="form-control"
+                    rows="2"
+                    placeholder="Describe the coupon offer..."
+                    value={form.description}
+                    onChange={handleFormChange}
+                  ></textarea>
+                </div>
+
+                <div className="col-12">
+
+                  <div className="form-check form-switch">
+
+                    <input
+                      type="checkbox"
+                      name="active"
+                      id="couponActive"
+                      className="form-check-input"
+                      checked={form.active}
+                      onChange={handleFormChange}
+                    />
+
+                    <label
+                      className="form-check-label fw-semibold"
+                      htmlFor="couponActive"
+                    >
+                      Activate coupon
+                    </label>
+
+                  </div>
+
+                </div>
+
+                <div className="col-12 d-flex flex-wrap gap-2">
+
+                  <button
+                    type="submit"
+                    className="btn text-white"
+                    style={{ background: "#641bc2" }}
+                    disabled={saving}
+                  >
+                    {saving
+                      ? "Saving..."
+                      : editingId
+                        ? "Update Coupon"
+                        : "+ Create Coupon"}
+                  </button>
+
+                  {editingId && (
+                    <button
+                      type="button"
+                      className="btn btn-outline-secondary"
+                      onClick={resetForm}
+                      disabled={saving}
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
+
+                </div>
+
+              </div>
+
+            </form>
+
+          </div>
+
+        </div>
+
+        {/* SEARCH AND FILTER */}
+
+        <div className="card border-0 shadow-sm mb-4">
+
+          <div className="card-body">
+
+            <div className="row g-3">
+
+              <div className="col-md-8">
+
+                <input
+                  type="search"
+                  className="form-control"
+                  placeholder="Search coupon code or description..."
+                  value={search}
+                  onChange={(event) =>
+                    setSearch(event.target.value)
+                  }
+                />
+
+              </div>
+
+              <div className="col-md-4">
+
+                <select
+                  className="form-select"
+                  value={statusFilter}
+                  onChange={(event) =>
+                    setStatusFilter(event.target.value)
+                  }
+                >
+                  <option value="ALL">
+                    All Coupons
+                  </option>
+
+                  <option value="ACTIVE">
+                    Active
+                  </option>
+
+                  <option value="INACTIVE">
+                    Inactive
+                  </option>
+
+                  <option value="UPCOMING">
+                    Upcoming
+                  </option>
+
+                  <option value="EXPIRED">
+                    Expired
+                  </option>
+                </select>
+
+              </div>
+
+            </div>
+
+          </div>
+
+        </div>
+
+        {/* COUPON TABLE */}
+
+        <div className="card border-0 shadow-sm">
+
+          <div className="card-header bg-white py-3">
+
+            <h5
+              className="fw-bold mb-0"
+              style={{ color: "#351078" }}
+            >
+              All Coupons ({filteredCoupons.length})
+            </h5>
+
+          </div>
+
+          <div className="card-body p-0">
+
+            {loading ? (
+
+              <div className="text-center p-5 text-muted">
+                Loading coupons...
+              </div>
+
+            ) : filteredCoupons.length === 0 ? (
+
+              <div className="text-center p-5 text-muted">
+
+                {coupons.length === 0
+                  ? "No coupons found. Create your first coupon above."
+                  : "No coupons match your search or filter."}
+
+              </div>
+
+            ) : (
+
+              <div className="table-responsive">
+
+                <table className="table table-hover align-middle mb-0">
+
+                  <thead className="table-light">
+
+                    <tr>
+                      <th className="ps-3">
+                        Code
+                      </th>
+
+                      <th>
+                        Discount
+                      </th>
+
+                      <th>
+                        Minimum Order
+                      </th>
+
+                      <th>
+                        Usage
+                      </th>
+
+                      <th>
+                        Validity
+                      </th>
+
+                      <th>
+                        Status
+                      </th>
+
+                      <th className="text-center">
+                        Actions
+                      </th>
+                    </tr>
+
+                  </thead>
+
+                  <tbody>
+
+                    {filteredCoupons.map((coupon) => {
+
+                      const status =
+                        getCouponStatus(coupon);
+
+                      return (
+
+                        <tr key={coupon.id}>
+
+                          <td className="ps-3">
+
+                            <strong className="text-primary">
+                              {coupon.code}
+                            </strong>
+
+                            <small className="d-block text-muted">
+                              {coupon.description ||
+                                "No description"}
+                            </small>
+
+                          </td>
+
+                          <td className="fw-semibold">
+
+                            {coupon.discountType ===
+                            "PERCENTAGE"
+                              ? `${coupon.discountValue}%`
+                              : `₹${coupon.discountValue}`}
+
+                            {coupon.maximumDiscount &&
+                              coupon.discountType ===
+                                "PERCENTAGE" && (
+
+                                <small className="d-block text-muted">
+                                  Max ₹
+                                  {
+                                    coupon.maximumDiscount
+                                  }
+                                </small>
+
+                              )}
+
+                          </td>
+
+                          <td>
+                            ₹
+                            {Number(
+                              coupon.minimumOrderAmount ||
+                                0
+                            ).toFixed(2)}
+                          </td>
+
+                          <td>
+
+                            {coupon.usedCount || 0} /{" "}
+
+                            {coupon.usageLimit ??
+                              "Unlimited"}
+
+                          </td>
+
+                          <td>
+
+                            <small className="d-block">
+                              From:{" "}
+                              {formatDateTime(
+                                coupon.validFrom
+                              )}
+                            </small>
+
+                            <small className="d-block">
+                              Until:{" "}
+                              {formatDateTime(
+                                coupon.validUntil
+                              )}
+                            </small>
+
+                          </td>
+
+                          <td>
+
+                            <span
+                              className={`badge ${getStatusClass(
+                                status
+                              )}`}
+                            >
+                              {status}
+                            </span>
+
+                          </td>
+
+                          <td>
+
+                            <div className="d-flex flex-wrap justify-content-center gap-2">
+
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-warning"
+                                onClick={() =>
+                                  handleEdit(coupon)
+                                }
+                                disabled={
+                                  actionId === coupon.id
+                                }
+                              >
+                                Edit
+                              </button>
+
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${
+                                  coupon.active
+                                    ? "btn-secondary"
+                                    : "btn-success"
+                                }`}
+                                onClick={() =>
+                                  handleToggleStatus(
+                                    coupon
+                                  )
+                                }
+                                disabled={
+                                  actionId === coupon.id
+                                }
+                              >
+                                {actionId === coupon.id
+                                  ? "Please wait..."
+                                  : coupon.active
+                                    ? "Deactivate"
+                                    : "Activate"}
+                              </button>
+
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-danger"
+                                onClick={() =>
+                                  handleDelete(coupon)
+                                }
+                                disabled={
+                                  actionId === coupon.id
+                                }
+                              >
+                                Delete
+                              </button>
+
+                            </div>
+
+                          </td>
+
+                        </tr>
+
+                      );
+
+                    })}
+
+                  </tbody>
+
+                </table>
+
+              </div>
+
+            )}
+
+          </div>
+
+        </div>
+
+      </main>
+
+      {/* FOOTER */}
+
+      <footer
+        className="py-3 px-3 px-lg-4 text-white mt-auto"
+        style={{ background: "#351078" }}
+      >
+        <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
+
+          <span className="small">
+            <span style={{ color: "#ff8a00" }}>♨</span>{" "}
+            Food Xpress Admin Panel
+          </span>
+
+          <span className="small">
+            Coupons & Offers Management
+          </span>
+
+          <span className="small">
+            © {new Date().getFullYear()} Food Xpress
+          </span>
+
+        </div>
+      </footer>
+
     </div>
   );
 }

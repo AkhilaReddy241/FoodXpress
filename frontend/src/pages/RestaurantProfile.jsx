@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import LocationPicker from "../components/location/LocationPicker.jsx";
@@ -34,23 +35,32 @@ const emptyProfile = {
   longitude: null,
 };
 
+const emptyFssai = {
+  fssaiLicenseNumber: "",
+  fssaiValidFrom: "",
+  fssaiValidUntil: "",
+  fssaiVerificationStatus: "PENDING",
+  fssaiDocumentUploaded: false,
+};
+
 function RestaurantProfile() {
   const navigate = useNavigate();
 
   const [profile, setProfile] = useState({ ...emptyProfile });
   const [savedProfile, setSavedProfile] = useState({ ...emptyProfile });
+
+  const [fssai, setFssai] = useState({ ...emptyFssai });
+  const [fssaiFile, setFssaiFile] = useState(null);
+  const [savingFssai, setSavingFssai] = useState(false);
+  const [fssaiMessage, setFssaiMessage] = useState("");
+  const [fssaiError, setFssaiError] = useState("");
+
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [showLocationPicker, setShowLocationPicker] = useState(false);
-
-  const restaurantName =
-    profile.restaurantName ||
-    localStorage.getItem("restaurantOwnerName") ||
-    localStorage.getItem("restaurantName") ||
-    "Restaurant Owner";
 
   const clearOwnerSession = () => {
     localStorage.removeItem("restaurantOwnerToken");
@@ -59,7 +69,18 @@ function RestaurantProfile() {
     localStorage.removeItem("restaurantOwnerEmail");
   };
 
+  const restaurantName =
+    profile.restaurantName ||
+    localStorage.getItem("restaurantOwnerName") ||
+    localStorage.getItem("restaurantName") ||
+    "Restaurant Owner";
+
   const logout = () => {
+    clearOwnerSession();
+    navigate("/restaurant/login", { replace: true });
+  };
+
+  const handleUnauthorized = () => {
     clearOwnerSession();
     navigate("/restaurant/login", { replace: true });
   };
@@ -85,9 +106,8 @@ function RestaurantProfile() {
 
         const data = await response.json().catch(() => ({}));
 
-        if (response.status === 401 || response.status === 403) {
-          clearOwnerSession();
-          navigate("/restaurant/login", { replace: true });
+        if (response.status === 401) {
+          handleUnauthorized();
           return;
         }
 
@@ -122,49 +142,54 @@ function RestaurantProfile() {
           deliveryCharge: data.deliveryCharge ?? 40,
           freeDelivery: data.freeDelivery ?? false,
           rating: data.rating ?? 0,
-
           openingTime:
             data.openingTime ??
             data.openTime ??
             data.opensAt ??
             data.openingHoursStart ??
             "",
-
           closingTime:
             data.closingTime ??
             data.closeTime ??
             data.closesAt ??
             data.closingHoursEnd ??
             "",
-
           openingHours:
             data.openingHours ??
             data.businessHours ??
             data.restaurantHours ??
             "",
-
           open:
             data.open ??
             data.isOpen ??
             data.currentlyOpen ??
             data.restaurantOpen ??
             true,
-
           latitude:
             data.latitude !== null && data.latitude !== undefined
               ? Number(data.latitude)
               : null,
-
           longitude:
             data.longitude !== null && data.longitude !== undefined
               ? Number(data.longitude)
               : null,
         };
 
+        const loadedFssai = {
+          fssaiLicenseNumber: data.fssaiLicenseNumber ?? "",
+          fssaiValidFrom: data.fssaiValidFrom ?? "",
+          fssaiValidUntil: data.fssaiValidUntil ?? "",
+          fssaiVerificationStatus:
+            data.fssaiVerificationStatus ?? "PENDING",
+          fssaiDocumentUploaded:
+            data.fssaiDocumentUploaded ?? false,
+        };
+
         if (cancelled) return;
 
         setProfile(loadedProfile);
         setSavedProfile(loadedProfile);
+        setFssai(loadedFssai);
 
         localStorage.setItem(
           "restaurantOwnerName",
@@ -204,11 +229,9 @@ function RestaurantProfile() {
   };
 
   const handleOpenStatusChange = (event) => {
-    const checked = event.target.checked;
-
     setProfile((previous) => ({
       ...previous,
-      open: checked,
+      open: event.target.checked,
     }));
 
     setMessage("");
@@ -251,9 +274,6 @@ function RestaurantProfile() {
       ...previous,
       latitude: Number(locationData.latitude),
       longitude: Number(locationData.longitude),
-
-      // If LocationPicker gives us a readable address,
-      // use it as the restaurant address.
       address:
         locationData.formattedAddress || previous.address,
     }));
@@ -278,38 +298,30 @@ function RestaurantProfile() {
     const payload = {
       restaurantName: profile.restaurantName.trim(),
       phone: profile.phone.trim(),
-
       address: profile.address.trim(),
       street: profile.street.trim(),
       city: profile.city.trim(),
       state: profile.state.trim(),
       pincode: profile.pincode.trim(),
-
       cuisine: profile.cuisine,
       description: profile.description.trim(),
       imageUrl: profile.imageUrl.trim(),
-
       deliveryTimeMinutes: Number(profile.deliveryTimeMinutes),
-
       deliveryCharge: profile.freeDelivery
         ? 0
         : Number(profile.deliveryCharge),
-
       freeDelivery: profile.freeDelivery,
       rating: Number(profile.rating),
-
       openingTime: profile.openingTime,
       closingTime: profile.closingTime,
       openingHours: profile.openingHours.trim(),
       open: profile.open,
-
       latitude:
         profile.latitude !== null &&
         profile.latitude !== undefined &&
         profile.latitude !== ""
           ? Number(profile.latitude)
           : null,
-
       longitude:
         profile.longitude !== null &&
         profile.longitude !== undefined &&
@@ -391,9 +403,8 @@ function RestaurantProfile() {
 
       const data = await response.json().catch(() => ({}));
 
-      if (response.status === 401 || response.status === 403) {
-        clearOwnerSession();
-        navigate("/restaurant/login", { replace: true });
+      if (response.status === 401) {
+        handleUnauthorized();
         return;
       }
 
@@ -407,7 +418,6 @@ function RestaurantProfile() {
         restaurantName: data.restaurantName ?? payload.restaurantName,
         email: data.email ?? profile.email,
         phone: data.phone ?? payload.phone,
-
         address: data.address ?? payload.address,
         street:
           data.street ??
@@ -421,55 +431,44 @@ function RestaurantProfile() {
           data.pinCode ??
           data.postalCode ??
           payload.pincode,
-
         cuisine: data.cuisine ?? payload.cuisine,
         active: data.active ?? profile.active,
         description: data.description ?? payload.description,
         imageUrl: data.imageUrl ?? payload.imageUrl,
-
         deliveryTimeMinutes:
           data.deliveryTimeMinutes ?? payload.deliveryTimeMinutes,
-
         deliveryCharge:
           data.deliveryCharge ?? payload.deliveryCharge,
-
         freeDelivery:
           data.freeDelivery ?? payload.freeDelivery,
-
         rating: data.rating ?? payload.rating,
-
         openingTime:
           data.openingTime ??
           data.openTime ??
           data.opensAt ??
           data.openingHoursStart ??
           payload.openingTime,
-
         closingTime:
           data.closingTime ??
           data.closeTime ??
           data.closesAt ??
           data.closingHoursEnd ??
           payload.closingTime,
-
         openingHours:
           data.openingHours ??
           data.businessHours ??
           data.restaurantHours ??
           payload.openingHours,
-
         open:
           data.open ??
           data.isOpen ??
           data.currentlyOpen ??
           data.restaurantOpen ??
           payload.open,
-
         latitude:
           data.latitude !== null && data.latitude !== undefined
             ? Number(data.latitude)
             : payload.latitude,
-
         longitude:
           data.longitude !== null && data.longitude !== undefined
             ? Number(data.longitude)
@@ -480,7 +479,6 @@ function RestaurantProfile() {
       setSavedProfile(updatedProfile);
       setIsEditing(false);
       setShowLocationPicker(false);
-
       setMessage("Restaurant profile updated successfully!");
 
       localStorage.setItem(
@@ -496,6 +494,156 @@ function RestaurantProfile() {
       setError(err.message || "Unable to update restaurant profile.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  // FSSAI FORM HANDLERS
+
+  const handleFssaiChange = (event) => {
+    const { name, value } = event.target;
+
+    setFssai((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
+
+    setFssaiMessage("");
+    setFssaiError("");
+  };
+
+  const handleFssaiFileChange = (event) => {
+    const file = event.target.files?.[0];
+
+    setFssaiMessage("");
+    setFssaiError("");
+
+    if (!file) {
+      setFssaiFile(null);
+      return;
+    }
+
+    const allowedTypes = [
+      "application/pdf",
+      "image/jpeg",
+      "image/png",
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      setFssaiError("Only PDF, JPG, JPEG and PNG files are allowed.");
+      event.target.value = "";
+      setFssaiFile(null);
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      setFssaiError("FSSAI document must not exceed 10 MB.");
+      event.target.value = "";
+      setFssaiFile(null);
+      return;
+    }
+
+    setFssaiFile(file);
+  };
+
+  const handleSaveFssai = async (event) => {
+    event.preventDefault();
+    setFssaiError("");
+    setFssaiMessage("");
+
+    const token = localStorage.getItem("restaurantOwnerToken");
+
+    if (!token) {
+      navigate("/restaurant/login", { replace: true });
+      return;
+    }
+
+    const licenseNumber = fssai.fssaiLicenseNumber.trim();
+
+    if (!/^\d{14}$/.test(licenseNumber)) {
+      setFssaiError("FSSAI licence number must contain exactly 14 digits.");
+      return;
+    }
+
+    if (!fssai.fssaiValidFrom || !fssai.fssaiValidUntil) {
+      setFssaiError("Please enter both FSSAI validity dates.");
+      return;
+    }
+
+    if (
+      new Date(fssai.fssaiValidUntil) <=
+      new Date(fssai.fssaiValidFrom)
+    ) {
+      setFssaiError("Valid-until date must be after valid-from date.");
+      return;
+    }
+
+    if (!fssai.fssaiDocumentUploaded && !fssaiFile) {
+      setFssaiError("Please upload your FSSAI document.");
+      return;
+    }
+
+    const formData = new FormData();
+
+    formData.append("fssaiLicenseNumber", licenseNumber);
+    formData.append("fssaiValidFrom", fssai.fssaiValidFrom);
+    formData.append("fssaiValidUntil", fssai.fssaiValidUntil);
+
+    if (fssaiFile) {
+      formData.append("fssaiDocument", fssaiFile);
+    }
+
+    setSavingFssai(true);
+
+    try {
+      const response = await fetch(`${API_URL}/profile/fssai`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+        },
+        body: formData,
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || "Unable to update FSSAI details."
+        );
+      }
+
+      setFssai({
+        fssaiLicenseNumber:
+          data.fssaiLicenseNumber ?? licenseNumber,
+        fssaiValidFrom:
+          data.fssaiValidFrom ?? fssai.fssaiValidFrom,
+        fssaiValidUntil:
+          data.fssaiValidUntil ?? fssai.fssaiValidUntil,
+        fssaiVerificationStatus:
+          data.fssaiVerificationStatus ?? "PENDING",
+        fssaiDocumentUploaded:
+          data.fssaiDocumentUploaded ?? true,
+      });
+
+      setFssaiFile(null);
+
+      const fileInput = document.getElementById("fssaiDocument");
+      if (fileInput) fileInput.value = "";
+
+      setFssaiMessage(
+        "FSSAI details saved successfully. Verification is pending."
+      );
+    } catch (err) {
+      setFssaiError(
+        err.message || "Unable to update FSSAI details."
+      );
+    } finally {
+      setSavingFssai(false);
     }
   };
 
@@ -518,13 +666,23 @@ function RestaurantProfile() {
           aria-label="Loading"
           style={{ color: PURPLE }}
         />
-
         <p className="text-secondary mb-0">
           Loading restaurant profile...
         </p>
       </div>
     );
   }
+
+  const status = (
+    fssai.fssaiVerificationStatus || "PENDING"
+  ).toUpperCase();
+
+  const statusStyle =
+    status === "APPROVED"
+      ? { background: "#dff7e8", color: "#187442" }
+      : status === "REJECTED"
+        ? { background: "#fde2e2", color: "#a32222" }
+        : { background: "#fff1cf", color: "#805b00" };
 
   return (
     <div
@@ -554,10 +712,7 @@ function RestaurantProfile() {
           width: 100%;
         }
 
-        .restaurant-profile-responsive .card {
-          min-width: 0;
-        }
-
+        .restaurant-profile-responsive .card,
         .restaurant-profile-responsive fieldset {
           min-width: 0;
         }
@@ -573,19 +728,7 @@ function RestaurantProfile() {
           max-width: 100%;
         }
 
-        .restaurant-profile-responsive .d-flex.flex-wrap.gap-2.mt-5.pt-3 {
-          flex-wrap: wrap;
-        }
-
         @media (max-width: 767.98px) {
-          .restaurant-profile-responsive nav .container-fluid {
-            gap: 12px;
-          }
-
-          .restaurant-profile-responsive .navbar-brand span.fw-bold {
-            font-size: 18px !important;
-          }
-
           .restaurant-profile-responsive nav button {
             white-space: normal;
             padding: 8px 12px !important;
@@ -612,23 +755,8 @@ function RestaurantProfile() {
             align-items: flex-start;
           }
 
-          .restaurant-profile-responsive .navbar-brand {
-            gap: 8px !important;
-          }
-
-          .restaurant-profile-responsive .navbar-brand > span:first-child {
-            width: 36px !important;
-            height: 36px !important;
-            font-size: 20px !important;
-            flex-shrink: 0;
-          }
-
           .restaurant-profile-responsive .navbar-brand span.fw-bold {
             font-size: 16px !important;
-          }
-
-          .restaurant-profile-responsive .navbar-brand small {
-            font-size: 10px !important;
           }
 
           .restaurant-profile-responsive nav button {
@@ -648,10 +776,6 @@ function RestaurantProfile() {
             padding: 14px 16px !important;
           }
 
-          .restaurant-profile-responsive .card-header h5 {
-            font-size: 1rem;
-          }
-
           .restaurant-profile-responsive .card-body {
             padding: 16px !important;
           }
@@ -659,15 +783,6 @@ function RestaurantProfile() {
           .restaurant-profile-responsive .row.g-4 {
             --bs-gutter-x: 0.85rem;
             --bs-gutter-y: 1rem;
-          }
-
-          .restaurant-profile-responsive .form-label {
-            font-size: 0.9rem;
-          }
-
-          .restaurant-profile-responsive .form-control,
-          .restaurant-profile-responsive .form-select {
-            font-size: 0.92rem;
           }
 
           .restaurant-profile-responsive .d-flex.flex-wrap.gap-2.mt-5.pt-3 {
@@ -681,11 +796,6 @@ function RestaurantProfile() {
           }
 
           .restaurant-profile-responsive .alert {
-            overflow-wrap: anywhere;
-          }
-
-          .restaurant-profile-responsive p,
-          .restaurant-profile-responsive small {
             overflow-wrap: anywhere;
           }
         }
@@ -706,7 +816,8 @@ function RestaurantProfile() {
         }
       `}</style>
 
-      {/* SIMPLE FOOD XPRESS HEADER */}
+      {/* FOOD XPRESS HEADER */}
+
       <nav
         className="navbar navbar-dark shadow-sm"
         style={{
@@ -715,8 +826,6 @@ function RestaurantProfile() {
         }}
       >
         <div className="container-fluid px-3 px-lg-5">
-
-          {/* FOOD XPRESS LOGO AND NAME */}
           <Link
             to="/restaurant/dashboard"
             className="navbar-brand d-flex align-items-center gap-2"
@@ -751,7 +860,6 @@ function RestaurantProfile() {
             </span>
           </Link>
 
-          {/* CONTINUE TO DASHBOARD BUTTON */}
           <button
             type="button"
             className="btn btn-outline-light px-3 px-md-4"
@@ -764,33 +872,21 @@ function RestaurantProfile() {
           >
             ← Continue to Dashboard
           </button>
-
         </div>
       </nav>
 
-      {/* RESTAURANT PROFILE CONTENT */}
       <main className="container py-4 py-lg-5">
+        <h2
+          className="fw-bold mb-4 text-center"
+          style={{ color: DARK }}
+        >
+          Restaurant Profile
+        </h2>
 
-        <div className="mb-4">
-          <div
-            className="small fw-bold mb-2"
-            style={{
-              color: PURPLE,
-              letterSpacing: "1px",
-            }}
-          >
-          </div>
-
-          <h2
-            className="fw-bold mb-1 text-center"
-            style={{ color: DARK }}
-          >
-            Restaurant Profile
-          </h2>
-        </div>
+        {/* RESTAURANT PROFILE FORM */}
 
         <div
-          className="card border-0 overflow-hidden"
+          className="card border-0 overflow-hidden mb-4"
           style={{
             borderRadius: "16px",
             boxShadow: "0 8px 28px rgba(53, 16, 120, 0.09)",
@@ -806,14 +902,10 @@ function RestaurantProfile() {
             <h5 className="mb-1 fw-bold">
               Restaurant Information
             </h5>
-
-            <small>
-              Update your restaurant details as needed.
-            </small>
+            <small>Update your restaurant details as needed.</small>
           </div>
 
           <div className="card-body p-3 p-md-4 p-lg-5">
-
             {error && (
               <div className="alert alert-danger" role="alert">
                 {error}
@@ -832,26 +924,17 @@ function RestaurantProfile() {
                 className="border-0 p-0 m-0"
               >
                 <div className="row g-4">
-
                   <div className="col-12">
-                    <h6
-                      className="fw-bold"
-                      style={{ color: PURPLE }}
-                    >
+                    <h6 className="fw-bold" style={{ color: PURPLE }}>
                       Basic Information
                     </h6>
                     <hr />
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label
-                      htmlFor="restaurantName"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="restaurantName" className="form-label fw-semibold" style={labelStyle}>
                       Restaurant Name *
                     </label>
-
                     <input
                       id="restaurantName"
                       name="restaurantName"
@@ -864,14 +947,9 @@ function RestaurantProfile() {
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label
-                      htmlFor="email"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="email" className="form-label fw-semibold" style={labelStyle}>
                       Email Address
                     </label>
-
                     <input
                       id="email"
                       type="email"
@@ -879,26 +957,15 @@ function RestaurantProfile() {
                       value={profile.email}
                       readOnly
                       disabled
-                      style={{
-                        ...inputStyle,
-                        backgroundColor: "#f3f0f8",
-                      }}
+                      style={{ ...inputStyle, backgroundColor: "#f3f0f8" }}
                     />
-
-                    <small className="text-muted">
-                      Email cannot be changed.
-                    </small>
+                    <small className="text-muted">Email cannot be changed.</small>
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label
-                      htmlFor="phone"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="phone" className="form-label fw-semibold" style={labelStyle}>
                       Phone Number *
                     </label>
-
                     <input
                       id="phone"
                       name="phone"
@@ -912,14 +979,9 @@ function RestaurantProfile() {
                   </div>
 
                   <div className="col-12">
-                    <label
-                      htmlFor="address"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="address" className="form-label fw-semibold" style={labelStyle}>
                       Restaurant Address *
                     </label>
-
                     <textarea
                       id="address"
                       name="address"
@@ -933,14 +995,9 @@ function RestaurantProfile() {
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label
-                      htmlFor="street"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="street" className="form-label fw-semibold" style={labelStyle}>
                       Street / Address Line
                     </label>
-
                     <input
                       id="street"
                       name="street"
@@ -953,14 +1010,9 @@ function RestaurantProfile() {
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label
-                      htmlFor="city"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="city" className="form-label fw-semibold" style={labelStyle}>
                       City
                     </label>
-
                     <input
                       id="city"
                       name="city"
@@ -973,14 +1025,9 @@ function RestaurantProfile() {
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label
-                      htmlFor="state"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="state" className="form-label fw-semibold" style={labelStyle}>
                       State
                     </label>
-
                     <input
                       id="state"
                       name="state"
@@ -993,14 +1040,9 @@ function RestaurantProfile() {
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label
-                      htmlFor="pincode"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="pincode" className="form-label fw-semibold" style={labelStyle}>
                       PIN Code
                     </label>
-
                     <input
                       id="pincode"
                       name="pincode"
@@ -1016,6 +1058,7 @@ function RestaurantProfile() {
                   </div>
 
                   {/* RESTAURANT LOCATION */}
+
                   <div className="col-12">
                     <div
                       className="p-3 p-md-4 rounded-3"
@@ -1026,17 +1069,11 @@ function RestaurantProfile() {
                     >
                       <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
                         <div>
-                          <h6
-                            className="fw-bold mb-1"
-                            style={{ color: PURPLE }}
-                          >
+                          <h6 className="fw-bold mb-1" style={{ color: PURPLE }}>
                             📍 Restaurant Location
                           </h6>
-
                           <small className="text-secondary">
-                            Select the exact location of your restaurant so
-                            customers can see the real distance from their
-                            address.
+                            Select the exact location of your restaurant so customers can see the real distance from their address.
                           </small>
                         </div>
 
@@ -1055,25 +1092,20 @@ function RestaurantProfile() {
                               fontWeight: "600",
                             }}
                           >
-                            📍 {profile.latitude && profile.longitude
+                            📍 {profile.latitude !== null && profile.longitude !== null
                               ? "Change Location"
                               : "Select Location"}
                           </button>
                         )}
                       </div>
 
-                      {profile.latitude !== null &&
-                      profile.longitude !== null ? (
+                      {profile.latitude !== null && profile.longitude !== null ? (
                         <div className="mt-3">
                           <div className="alert alert-success mb-0">
-                            <div className="fw-semibold">
-                              ✓ Restaurant location selected
-                            </div>
-
+                            <div className="fw-semibold">✓ Restaurant location selected</div>
                             <div className="small mt-1">
                               Latitude: {Number(profile.latitude).toFixed(6)}
                             </div>
-
                             <div className="small">
                               Longitude: {Number(profile.longitude).toFixed(6)}
                             </div>
@@ -1081,13 +1113,9 @@ function RestaurantProfile() {
                         </div>
                       ) : (
                         <div className="alert alert-warning mt-3 mb-0">
-                          <div className="fw-semibold">
-                            Location not selected yet.
-                          </div>
-
+                          <div className="fw-semibold">Location not selected yet.</div>
                           <div className="small">
-                            Please select your restaurant's exact location
-                            before saving.
+                            Please select your restaurant's exact location before saving.
                           </div>
                         </div>
                       )}
@@ -1096,32 +1124,17 @@ function RestaurantProfile() {
 
                   {showLocationPicker && isEditing && (
                     <div className="col-12">
-                      <div
-                        className="card border-0"
-                        style={{
-                          borderRadius: "14px",
-                          boxShadow:
-                            "0 6px 24px rgba(53, 16, 120, 0.10)",
-                        }}
-                      >
+                      <div className="card border-0" style={{ borderRadius: "14px" }}>
                         <div
-                          className="card-header d-flex flex-wrap justify-content-between align-items-center gap-2"
+                          className="card-header d-flex flex-wrap justify-content-between align-items-center gap-2 text-white"
                           style={{
                             background: `linear-gradient(110deg, ${DARK}, ${PURPLE})`,
-                            color: "white",
                           }}
                         >
                           <div>
-                            <div className="fw-bold">
-                              Select Restaurant Location
-                            </div>
-
-                            <small>
-                              Search, use your current location, or click the
-                              map.
-                            </small>
+                            <div className="fw-bold">Select Restaurant Location</div>
+                            <small>Search, use your current location, or click the map.</small>
                           </div>
-
                           <button
                             type="button"
                             className="btn btn-sm btn-outline-light"
@@ -1134,17 +1147,14 @@ function RestaurantProfile() {
                         <div className="card-body p-3 p-md-4">
                           <LocationPicker
                             initialLocation={
-                              profile.latitude !== null &&
-                              profile.longitude !== null
+                              profile.latitude !== null && profile.longitude !== null
                                 ? {
                                     lat: Number(profile.latitude),
                                     lng: Number(profile.longitude),
                                   }
                                 : null
                             }
-                            onLocationConfirmed={
-                              handleLocationConfirmed
-                            }
+                            onLocationConfirmed={handleLocationConfirmed}
                           />
                         </div>
                       </div>
@@ -1152,14 +1162,9 @@ function RestaurantProfile() {
                   )}
 
                   <div className="col-12 col-md-6">
-                    <label
-                      htmlFor="cuisine"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="cuisine" className="form-label fw-semibold" style={labelStyle}>
                       Cuisine Type *
                     </label>
-
                     <select
                       id="cuisine"
                       name="cuisine"
@@ -1181,14 +1186,9 @@ function RestaurantProfile() {
                   </div>
 
                   <div className="col-12">
-                    <label
-                      htmlFor="description"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="description" className="form-label fw-semibold" style={labelStyle}>
                       Restaurant Description
                     </label>
-
                     <textarea
                       id="description"
                       name="description"
@@ -1201,14 +1201,9 @@ function RestaurantProfile() {
                   </div>
 
                   <div className="col-12">
-                    <label
-                      htmlFor="imageUrl"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="imageUrl" className="form-label fw-semibold" style={labelStyle}>
                       Restaurant Image URL
                     </label>
-
                     <input
                       id="imageUrl"
                       name="imageUrl"
@@ -1243,25 +1238,19 @@ function RestaurantProfile() {
                     )}
                   </div>
 
+                  {/* OPENING HOURS */}
+
                   <div className="col-12">
-                    <h6
-                      className="fw-bold mt-2"
-                      style={{ color: PURPLE }}
-                    >
+                    <h6 className="fw-bold mt-2" style={{ color: PURPLE }}>
                       Opening & Closing Timings
                     </h6>
                     <hr />
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label
-                      htmlFor="openingTime"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="openingTime" className="form-label fw-semibold" style={labelStyle}>
                       Opening Time
                     </label>
-
                     <input
                       id="openingTime"
                       name="openingTime"
@@ -1274,14 +1263,9 @@ function RestaurantProfile() {
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label
-                      htmlFor="closingTime"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="closingTime" className="form-label fw-semibold" style={labelStyle}>
                       Closing Time
                     </label>
-
                     <input
                       id="closingTime"
                       name="closingTime"
@@ -1294,14 +1278,9 @@ function RestaurantProfile() {
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label
-                      htmlFor="openingHours"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="openingHours" className="form-label fw-semibold" style={labelStyle}>
                       Opening Hours
                     </label>
-
                     <input
                       id="openingHours"
                       name="openingHours"
@@ -1312,7 +1291,6 @@ function RestaurantProfile() {
                       placeholder="Example: Monday - Sunday"
                       style={inputStyle}
                     />
-
                     <small className="text-muted">
                       Enter the days or schedule when your restaurant operates.
                     </small>
@@ -1334,15 +1312,9 @@ function RestaurantProfile() {
                         onChange={handleOpenStatusChange}
                         disabled={!isEditing || saving}
                       />
-
-                      <label
-                        htmlFor="open"
-                        className="form-check-label fw-semibold"
-                        style={labelStyle}
-                      >
+                      <label htmlFor="open" className="form-check-label fw-semibold" style={labelStyle}>
                         Restaurant Currently Open
                       </label>
-
                       <div className="small text-secondary mt-1">
                         {profile.open
                           ? "Customers can see the restaurant as open."
@@ -1351,25 +1323,19 @@ function RestaurantProfile() {
                     </div>
                   </div>
 
+                  {/* DELIVERY INFORMATION */}
+
                   <div className="col-12">
-                    <h6
-                      className="fw-bold mt-2"
-                      style={{ color: PURPLE }}
-                    >
+                    <h6 className="fw-bold mt-2" style={{ color: PURPLE }}>
                       Delivery Information
                     </h6>
                     <hr />
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label
-                      htmlFor="deliveryTimeMinutes"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="deliveryTimeMinutes" className="form-label fw-semibold" style={labelStyle}>
                       Estimated Delivery Time (minutes) *
                     </label>
-
                     <input
                       id="deliveryTimeMinutes"
                       name="deliveryTimeMinutes"
@@ -1382,21 +1348,15 @@ function RestaurantProfile() {
                       required
                       style={inputStyle}
                     />
-
                     <small className="text-muted">
                       Adjust the estimate when orders may take longer.
                     </small>
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label
-                      htmlFor="deliveryCharge"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="deliveryCharge" className="form-label fw-semibold" style={labelStyle}>
                       Delivery Charge (₹) *
                     </label>
-
                     <input
                       id="deliveryCharge"
                       name="deliveryCharge"
@@ -1407,14 +1367,9 @@ function RestaurantProfile() {
                       value={profile.deliveryCharge}
                       onChange={handleChange}
                       required
-                      disabled={
-                        !isEditing ||
-                        saving ||
-                        profile.freeDelivery
-                      }
+                      disabled={!isEditing || saving || profile.freeDelivery}
                       style={inputStyle}
                     />
-
                     <small className="text-muted">
                       You can adjust this for rainy weather or other conditions.
                     </small>
@@ -1436,15 +1391,9 @@ function RestaurantProfile() {
                         onChange={handleFreeDeliveryChange}
                         disabled={!isEditing || saving}
                       />
-
-                      <label
-                        htmlFor="freeDelivery"
-                        className="form-check-label fw-semibold"
-                        style={labelStyle}
-                      >
+                      <label htmlFor="freeDelivery" className="form-check-label fw-semibold" style={labelStyle}>
                         Offer Free Delivery
                       </label>
-
                       <div className="small text-secondary mt-1">
                         {profile.freeDelivery
                           ? "Customers will see free delivery."
@@ -1454,14 +1403,9 @@ function RestaurantProfile() {
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label
-                      htmlFor="rating"
-                      className="form-label fw-semibold"
-                      style={labelStyle}
-                    >
+                    <label htmlFor="rating" className="form-label fw-semibold" style={labelStyle}>
                       Rating (0–5)
                     </label>
-
                     <input
                       id="rating"
                       name="rating"
@@ -1475,60 +1419,41 @@ function RestaurantProfile() {
                       required
                       style={inputStyle}
                     />
-
                     <small className="text-muted">
                       Set the displayed rating from 0.0 to 5.0.
                     </small>
-
                     <div className="mt-2">
-                      <span
-                        style={{
-                          color: "#e5a100",
-                          fontSize: "22px",
-                        }}
-                      >
+                      <span style={{ color: "#e5a100", fontSize: "22px" }}>
                         {"★".repeat(
                           Math.max(
                             0,
-                            Math.min(
-                              5,
-                              Math.round(Number(profile.rating) || 0)
-                            )
+                            Math.min(5, Math.round(Number(profile.rating) || 0))
                           )
                         )}
                       </span>
-
                       <span className="ms-2 fw-bold">
                         {Number(profile.rating).toFixed(1)} / 5.0
                       </span>
                     </div>
                   </div>
 
+                  {/* ACCOUNT STATUS */}
+
                   <div className="col-12">
-                    <h6
-                      className="fw-bold mt-2"
-                      style={{ color: PURPLE }}
-                    >
+                    <h6 className="fw-bold mt-2" style={{ color: PURPLE }}>
                       Account Status
                     </h6>
-
                     <hr />
-
                     <span
                       className="badge rounded-pill px-3 py-2"
                       style={{
-                        backgroundColor: profile.active
-                          ? "#dff7e8"
-                          : "#e9ecef",
-                        color: profile.active
-                          ? "#187442"
-                          : "#495057",
+                        backgroundColor: profile.active ? "#dff7e8" : "#e9ecef",
+                        color: profile.active ? "#187442" : "#495057",
                       }}
                     >
                       {profile.active ? "● Active" : "● Inactive"}
                     </span>
                   </div>
-
                 </div>
               </fieldset>
 
@@ -1585,10 +1510,212 @@ function RestaurantProfile() {
           </div>
         </div>
 
+        {/* FSSAI LICENCE SECTION */}
+
+        <div
+          className="card border-0 overflow-hidden mb-4"
+          style={{
+            borderRadius: "16px",
+            boxShadow: "0 8px 28px rgba(53, 16, 120, 0.09)",
+          }}
+        >
+          <div
+            className="card-header text-white py-3 px-4"
+            style={{
+              background: `linear-gradient(110deg, ${DARK}, ${PURPLE})`,
+              border: "none",
+            }}
+          >
+            <h5 className="mb-1 fw-bold">
+              FSSAI Licence Details
+            </h5>
+            <small>
+              Add or update your restaurant's food licence information.
+            </small>
+          </div>
+
+          <div className="card-body p-3 p-md-4 p-lg-5">
+            {fssaiError && (
+              <div className="alert alert-danger" role="alert">
+                {fssaiError}
+              </div>
+            )}
+
+            {fssaiMessage && (
+              <div className="alert alert-success" role="status">
+                {fssaiMessage}
+              </div>
+            )}
+
+            
+            <form onSubmit={handleSaveFssai}>
+              <div className="row g-4">
+                <div className="col-12">
+                  <label
+                    htmlFor="fssaiLicenseNumber"
+                    className="form-label fw-semibold"
+                    style={labelStyle}
+                  >
+                    FSSAI Licence Number *
+                  </label>
+
+                  <input
+                    id="fssaiLicenseNumber"
+                    name="fssaiLicenseNumber"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={14}
+                    pattern="[0-9]{14}"
+                    className="form-control"
+                    value={fssai.fssaiLicenseNumber}
+                    onChange={(event) => {
+                      const value = event.target.value
+                        .replace(/\D/g, "")
+                        .slice(0, 14);
+
+                      setFssai((previous) => ({
+                        ...previous,
+                        fssaiLicenseNumber: value,
+                      }));
+
+                      setFssaiError("");
+                      setFssaiMessage("");
+                    }}
+                    placeholder="Enter 14-digit FSSAI number"
+                    required
+                    style={inputStyle}
+                  />
+
+                  <small className="text-muted">
+                    Enter exactly 14 digits.
+                  </small>
+                </div>
+
+                <div className="col-12 col-md-6">
+                  <label
+                    htmlFor="fssaiValidFrom"
+                    className="form-label fw-semibold"
+                    style={labelStyle}
+                  >
+                    Valid From *
+                  </label>
+                  <input
+                    id="fssaiValidFrom"
+                    name="fssaiValidFrom"
+                    type="date"
+                    className="form-control"
+                    value={fssai.fssaiValidFrom}
+                    onChange={handleFssaiChange}
+                    required
+                    style={inputStyle}
+                  />
+                </div>
+
+                <div className="col-12 col-md-6">
+                  <label
+                    htmlFor="fssaiValidUntil"
+                    className="form-label fw-semibold"
+                    style={labelStyle}
+                  >
+                    Valid Until *
+                  </label>
+                  <input
+                    id="fssaiValidUntil"
+                    name="fssaiValidUntil"
+                    type="date"
+                    className="form-control"
+                    value={fssai.fssaiValidUntil}
+                    onChange={handleFssaiChange}
+                    min={fssai.fssaiValidFrom || undefined}
+                    required
+                    style={inputStyle}
+                  />
+                </div>
+
+                <div className="col-12">
+                  <label
+                    htmlFor="fssaiDocument"
+                    className="form-label fw-semibold"
+                    style={labelStyle}
+                  >
+                    Upload FSSAI Certificate *
+                  </label>
+
+                  <input
+                    id="fssaiDocument"
+                    name="fssaiDocument"
+                    type="file"
+                    className="form-control"
+                    accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                    onChange={handleFssaiFileChange}
+                    style={inputStyle}
+                  />
+
+                  <small className="text-muted d-block mt-2">
+                    Allowed formats: PDF, JPG, JPEG and PNG. Maximum size: 10 MB.
+                    {fssai.fssaiDocumentUploaded
+                      ? " A document is already uploaded. Select a new file only if you want to replace it."
+                      : " Please select your FSSAI certificate."}
+                  </small>
+
+                  {fssaiFile && (
+                    <div className="mt-2 small text-success">
+                      Selected file: {fssaiFile.name}
+                    </div>
+                  )}
+
+                  {fssai.fssaiDocumentUploaded && !fssaiFile && (
+                    <div className="mt-3 alert alert-success">
+                      ✓ FSSAI document already uploaded.
+                    </div>
+                  )}
+                </div>
+
+                <div className="col-12">
+                  <div
+                    className="p-3 rounded-3"
+                    style={{
+                      background: "#f8f4ff",
+                      border: "1px solid #e4d7fa",
+                    }}
+                  >
+                    <div className="fw-semibold mb-1" style={{ color: DARK }}>
+                      Important
+                    </div>
+                    <small className="text-secondary">
+                      After you save your FSSAI details, the verification
+                      status will be set to PENDING. Your administrator can
+                      review the submitted licence information.
+                    </small>
+                  </div>
+                </div>
+
+                <div className="col-12">
+                  <button
+                    type="submit"
+                    className="btn text-white px-4"
+                    disabled={savingFssai}
+                    style={{
+                      backgroundColor: PURPLE,
+                      border: `1px solid ${PURPLE}`,
+                      borderRadius: "9px",
+                      padding: "11px 20px",
+                      fontWeight: "600",
+                    }}
+                  >
+                    {savingFssai
+                      ? "Saving FSSAI Details..."
+                      : "Save FSSAI Details"}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+
         <p className="text-center text-secondary small mt-4 mb-0">
           Food Xpress · Good Food · Happy Mood
         </p>
-
       </main>
     </div>
   );

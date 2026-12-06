@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.service;
 
 import com.example.FoodXpress_backend.dto.RestaurantOwnerAuthResponse;
@@ -14,8 +15,12 @@ import com.example.FoodXpress_backend.repository.RestaurantRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDate;
 import java.util.Locale;
+import java.util.Map;
+import java.util.HashMap;
 
 @Service
 public class RestaurantOwnerService {
@@ -25,24 +30,30 @@ public class RestaurantOwnerService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final EmailService emailService;
+    private final LocalFileStorageService fileStorageService;
+    private final RestaurantOwnerRegistrationOtpService registrationOtpService;
 
     public RestaurantOwnerService(
             RestaurantOwnerRepository ownerRepository,
             RestaurantRepository restaurantRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
-            EmailService emailService) {
+            EmailService emailService,
+            LocalFileStorageService fileStorageService,
+            RestaurantOwnerRegistrationOtpService registrationOtpService) {
 
         this.ownerRepository = ownerRepository;
         this.restaurantRepository = restaurantRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.emailService = emailService;
+        this.fileStorageService = fileStorageService;
+        this.registrationOtpService = registrationOtpService;
     }
 
-    // =========================
+    // ==========================================
     // REGISTER RESTAURANT OWNER
-    // =========================
+    // ==========================================
 
     @Transactional
     public RestaurantOwnerAuthResponse register(
@@ -50,7 +61,8 @@ public class RestaurantOwnerService {
 
         if (request == null) {
             throw new IllegalArgumentException(
-                    "Registration details are required.");
+                    "Registration details are required."
+            );
         }
 
         String restaurantName =
@@ -61,38 +73,121 @@ public class RestaurantOwnerService {
         String address = required(request.getAddress(), "Address");
         String cuisine = required(request.getCuisine(), "Cuisine");
 
+        // Validate email OTP before saving files or database records
+        registrationOtpService.validateVerifiedOtp(
+                email,
+                request.getRegistrationOtp()
+        );
+
         String password = request.getPassword();
 
         if (password == null || password.length() < 8) {
             throw new IllegalArgumentException(
-                    "Password must contain at least 8 characters.");
+                    "Password must contain at least 8 characters."
+            );
         }
 
         if (!password.equals(request.getConfirmPassword())) {
             throw new IllegalArgumentException(
-                    "Passwords do not match.");
+                    "Passwords do not match."
+            );
         }
 
         if (ownerRepository.existsByEmailIgnoreCase(email)) {
             throw new IllegalArgumentException(
-                    "An account with this email already exists.");
+                    "An account with this email already exists."
+            );
         }
 
         if (request.getDeliveryTimeMinutes() < 1) {
             throw new IllegalArgumentException(
-                    "Delivery time must be at least 1 minute.");
+                    "Delivery time must be at least 1 minute."
+            );
         }
 
         if (request.getDeliveryCharge() < 0) {
             throw new IllegalArgumentException(
-                    "Delivery charge cannot be negative.");
+                    "Delivery charge cannot be negative."
+            );
         }
 
         if (request.getRating() < 0 || request.getRating() > 5) {
             throw new IllegalArgumentException(
-                    "Rating must be between 0 and 5.");
+                    "Rating must be between 0 and 5."
+            );
         }
 
+        // Validate restaurant photo
+        if (request.getRestaurantImage() == null
+                || request.getRestaurantImage().isEmpty()) {
+
+            throw new IllegalArgumentException(
+                    "Please upload a restaurant photo."
+            );
+        }
+
+        // Validate FSSAI licence number
+        String licenseNumber = required(
+                request.getFssaiLicenseNumber(),
+                "FSSAI license number"
+        );
+
+        if (!licenseNumber.matches("\\d{14}")) {
+            throw new IllegalArgumentException(
+                    "FSSAI license number must contain exactly 14 digits."
+            );
+        }
+
+        // Validate FSSAI dates
+        String validFrom = required(
+                request.getFssaiValidFrom(),
+                "FSSAI valid-from date"
+        );
+
+        String validUntil = required(
+                request.getFssaiValidUntil(),
+                "FSSAI validity/expiry date"
+        );
+
+        LocalDate fromDate;
+        LocalDate untilDate;
+
+        try {
+            fromDate = LocalDate.parse(validFrom);
+            untilDate = LocalDate.parse(validUntil);
+        } catch (Exception e) {
+            throw new IllegalArgumentException(
+                    "Please provide valid FSSAI dates in YYYY-MM-DD format."
+            );
+        }
+
+        if (!untilDate.isAfter(fromDate)) {
+            throw new IllegalArgumentException(
+                    "FSSAI expiry date must be after the valid-from date."
+            );
+        }
+
+        if (request.getFssaiDocument() == null
+                || request.getFssaiDocument().isEmpty()) {
+
+            throw new IllegalArgumentException(
+                    "Please upload your FSSAI license document."
+            );
+        }
+
+        // Save restaurant photo
+        String restaurantImageUrl =
+                fileStorageService.saveRestaurantImage(
+                        request.getRestaurantImage()
+                );
+
+        // Save FSSAI document
+        String documentFilename =
+                fileStorageService.saveFssaiDocument(
+                        request.getFssaiDocument()
+                );
+
+        // Create restaurant owner
         RestaurantOwner owner = new RestaurantOwner();
 
         owner.setRestaurantName(restaurantName);
@@ -100,7 +195,6 @@ public class RestaurantOwnerService {
         owner.setPhone(phone);
         owner.setAddress(address);
 
-        // Save separate address fields if supplied.
         owner.setStreet(trimToNull(request.getStreet()));
         owner.setCity(trimToNull(request.getCity()));
         owner.setState(trimToNull(request.getState()));
@@ -110,16 +204,14 @@ public class RestaurantOwnerService {
         owner.setPassword(passwordEncoder.encode(password));
         owner.setActive(true);
 
-        // Save opening information.
         owner.setOpeningTime(trimToNull(request.getOpeningTime()));
         owner.setClosingTime(trimToNull(request.getClosingTime()));
         owner.setOpeningHours(trimToNull(request.getOpeningHours()));
         owner.setOpen(request.isOpen());
 
-        RestaurantOwner savedOwner =
-                ownerRepository.save(owner);
+        RestaurantOwner savedOwner = ownerRepository.save(owner);
 
-        // New restaurants must wait for Admin approval.
+        // Create restaurant
         Restaurant restaurant = new Restaurant(
                 restaurantName,
                 cuisine,
@@ -128,9 +220,7 @@ public class RestaurantOwnerService {
                         : request.getDescription().trim(),
                 request.getRating(),
                 request.getDeliveryTimeMinutes(),
-                request.getImageUrl() == null
-                        ? null
-                        : request.getImageUrl().trim(),
+                restaurantImageUrl,
                 false,
                 request.isFreeDelivery()
         );
@@ -140,46 +230,66 @@ public class RestaurantOwnerService {
         restaurant.setDeliveryCharge(
                 request.isFreeDelivery()
                         ? 0.0
-                        : request.getDeliveryCharge());
+                        : request.getDeliveryCharge()
+        );
 
         restaurant.setRestaurantOwner(savedOwner);
 
-        // Save restaurant map location.
         restaurant.setLatitude(request.getLatitude());
         restaurant.setLongitude(request.getLongitude());
 
-        restaurantRepository.save(restaurant);
+        // Save FSSAI information
+        restaurant.setFssaiLicenseNumber(licenseNumber);
+        restaurant.setFssaiValidFrom(validFrom);
+        restaurant.setFssaiValidUntil(validUntil);
+        restaurant.setFssaiDocumentFilename(documentFilename);
+        restaurant.setFssaiVerificationStatus("PENDING");
 
-        // =====================================================
-        // SEND NEW RESTAURANT APPROVAL REQUEST TO ADMIN
-        // =====================================================
+        Restaurant savedRestaurant =
+                restaurantRepository.save(restaurant);
 
+        // Consume OTP after both records have been saved
+        registrationOtpService.consumeVerifiedOtp(email);
+
+        // Notify admin
         try {
-
             emailService.sendNewRestaurantRegistrationEmail(
                     restaurantName,
                     email,
                     phone,
                     cuisine
             );
-
         } catch (Exception e) {
-
-            // Do not cancel a successful registration just
-            // because the email service is temporarily unavailable.
             System.err.println(
-                    "Restaurant registered successfully, "
-                    + "but admin notification email could not be sent: "
+                    "Restaurant registered successfully, but admin "
+                    + "notification email could not be sent: "
                     + e.getMessage()
             );
         }
 
+        // Send registration confirmation email to restaurant owner
+        try {
+            emailService.sendRestaurantRegistrationConfirmationEmail(
+                    restaurantName,
+                    email
+            );
+        } catch (Exception e) {
+            System.err.println(
+                    "Restaurant registered successfully, but owner "
+                    + "confirmation email could not be sent: "
+                    + e.getMessage()
+            );
+        }
+
+        // Generate JWT
         String token = jwtService.generateRestaurantOwnerToken(
                 savedOwner.getId(),
-                savedOwner.getEmail());
+                savedOwner.getEmail()
+        );
 
         return new RestaurantOwnerAuthResponse(
                 savedOwner.getId(),
+                savedRestaurant.getId(),
                 savedOwner.getRestaurantName(),
                 savedOwner.getEmail(),
                 token,
@@ -187,9 +297,9 @@ public class RestaurantOwnerService {
         );
     }
 
-    // =========================
+    // ==========================================
     // LOGIN RESTAURANT OWNER
-    // =========================
+    // ==========================================
 
     @Transactional(readOnly = true)
     public RestaurantOwnerAuthResponse login(
@@ -200,7 +310,8 @@ public class RestaurantOwnerService {
                 || request.getPassword() == null) {
 
             throw new IllegalArgumentException(
-                    "Email and password are required.");
+                    "Email and password are required."
+            );
         }
 
         String email = normalizeEmail(request.getEmail());
@@ -209,28 +320,35 @@ public class RestaurantOwnerService {
                 .findByEmailIgnoreCase(email)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
-                                "Invalid email or password."));
+                                "Invalid email or password."
+                        )
+                );
 
         if (!passwordEncoder.matches(
                 request.getPassword(),
                 owner.getPassword())) {
 
             throw new IllegalArgumentException(
-                    "Invalid email or password.");
+                    "Invalid email or password."
+            );
         }
 
         if (!owner.isActive()) {
             throw new IllegalArgumentException(
-                    "This restaurant-owner account is inactive.");
+                    "This restaurant-owner account is inactive."
+            );
         }
 
-        // Pending and rejected owners can log in to check their status.
+        Restaurant restaurant = getRestaurant(owner.getId());
+
         String token = jwtService.generateRestaurantOwnerToken(
                 owner.getId(),
-                owner.getEmail());
+                owner.getEmail()
+        );
 
         return new RestaurantOwnerAuthResponse(
                 owner.getId(),
+                restaurant.getId(),
                 owner.getRestaurantName(),
                 owner.getEmail(),
                 token,
@@ -238,9 +356,9 @@ public class RestaurantOwnerService {
         );
     }
 
-    // =========================
+    // ==========================================
     // GET RESTAURANT OWNER PROFILE
-    // =========================
+    // ==========================================
 
     @Transactional(readOnly = true)
     public RestaurantOwnerProfileResponse getProfile(Long ownerId) {
@@ -251,9 +369,29 @@ public class RestaurantOwnerService {
         return toProfileResponse(owner, restaurant);
     }
 
-    // =========================
+    // ==========================================
+    // GET RESTAURANT APPLICATION STATUS
+    // ==========================================
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getApplicationStatus(Long ownerId) {
+
+        RestaurantOwner owner = getOwner(ownerId);
+        Restaurant restaurant = getRestaurant(ownerId);
+
+        Map<String, Object> response = new HashMap<>();
+
+        response.put("restaurantId", restaurant.getId());
+        response.put("restaurantName", restaurant.getName());
+        response.put("approvalStatus", restaurant.getApprovalStatus());
+        response.put("rejectionReason", restaurant.getRejectionReason());
+
+        return response;
+    }
+
+    // ==========================================
     // UPDATE RESTAURANT OWNER PROFILE
-    // =========================
+    // ==========================================
 
     @Transactional
     public RestaurantOwnerProfileResponse updateProfile(
@@ -262,7 +400,8 @@ public class RestaurantOwnerService {
 
         if (request == null) {
             throw new IllegalArgumentException(
-                    "Profile details are required.");
+                    "Profile details are required."
+            );
         }
 
         RestaurantOwner owner = getOwner(ownerId);
@@ -271,39 +410,33 @@ public class RestaurantOwnerService {
         String restaurantName =
                 required(request.getRestaurantName(), "Restaurant name");
 
-        String phone =
-                required(request.getPhone(), "Phone");
-
-        String address =
-                required(request.getAddress(), "Address");
-
-        String cuisine =
-                required(request.getCuisine(), "Cuisine");
+        String phone = required(request.getPhone(), "Phone");
+        String address = required(request.getAddress(), "Address");
+        String cuisine = required(request.getCuisine(), "Cuisine");
 
         if (request.getDeliveryTimeMinutes() < 1) {
             throw new IllegalArgumentException(
-                    "Delivery time must be at least 1 minute.");
+                    "Delivery time must be at least 1 minute."
+            );
         }
 
         if (request.getDeliveryCharge() < 0) {
             throw new IllegalArgumentException(
-                    "Delivery charge cannot be negative.");
+                    "Delivery charge cannot be negative."
+            );
         }
 
         if (request.getRating() < 0 || request.getRating() > 5) {
             throw new IllegalArgumentException(
-                    "Rating must be between 0 and 5.");
+                    "Rating must be between 0 and 5."
+            );
         }
 
-        // =========================
-        // UPDATE OWNER DETAILS
-        // =========================
-
+        // Update owner details
         owner.setRestaurantName(restaurantName);
         owner.setPhone(phone);
         owner.setAddress(address);
 
-        // Save separate address fields.
         owner.setStreet(trimToNull(request.getStreet()));
         owner.setCity(trimToNull(request.getCity()));
         owner.setState(trimToNull(request.getState()));
@@ -311,49 +444,43 @@ public class RestaurantOwnerService {
 
         owner.setCuisine(cuisine);
 
-        // Save opening information.
         owner.setOpeningTime(trimToNull(request.getOpeningTime()));
         owner.setClosingTime(trimToNull(request.getClosingTime()));
         owner.setOpeningHours(trimToNull(request.getOpeningHours()));
         owner.setOpen(request.isOpen());
 
-        RestaurantOwner savedOwner =
-                ownerRepository.save(owner);
+        RestaurantOwner savedOwner = ownerRepository.save(owner);
 
-        // =========================
-        // UPDATE RESTAURANT DETAILS
-        // =========================
-
+        // Update restaurant details
         restaurant.setName(restaurantName);
         restaurant.setCuisine(cuisine);
 
         restaurant.setDescription(
                 request.getDescription() == null
                         ? ""
-                        : request.getDescription().trim());
+                        : request.getDescription().trim()
+        );
 
-        restaurant.setImageUrl(
-                request.getImageUrl() == null
-                        ? null
-                        : request.getImageUrl().trim());
+        // Preserve existing image when no new URL is supplied
+        if (request.getImageUrl() != null
+                && !request.getImageUrl().isBlank()) {
+
+            restaurant.setImageUrl(request.getImageUrl().trim());
+        }
 
         restaurant.setDeliveryTimeMinutes(
-                request.getDeliveryTimeMinutes());
+                request.getDeliveryTimeMinutes()
+        );
 
-        restaurant.setFreeDelivery(
-                request.isFreeDelivery());
+        restaurant.setFreeDelivery(request.isFreeDelivery());
 
         restaurant.setDeliveryCharge(
                 request.isFreeDelivery()
                         ? 0.0
-                        : request.getDeliveryCharge());
+                        : request.getDeliveryCharge()
+        );
 
-        restaurant.setRating(
-                request.getRating());
-
-        // =========================
-        // UPDATE RESTAURANT MAP LOCATION
-        // =========================
+        restaurant.setRating(request.getRating());
 
         restaurant.setLatitude(request.getLatitude());
         restaurant.setLongitude(request.getLongitude());
@@ -361,31 +488,117 @@ public class RestaurantOwnerService {
         Restaurant savedRestaurant =
                 restaurantRepository.save(restaurant);
 
-        return toProfileResponse(
-                savedOwner,
-                savedRestaurant);
+        return toProfileResponse(savedOwner, savedRestaurant);
     }
 
-    // =========================
+    // ==========================================
+    // UPDATE FSSAI LICENCE FROM PROFILE
+    // ==========================================
+
+    @Transactional
+    public RestaurantOwnerProfileResponse updateFssaiDetails(
+            Long ownerId,
+            String licenseNumber,
+            String validFrom,
+            String validUntil,
+            MultipartFile document) {
+
+        RestaurantOwner owner = getOwner(ownerId);
+        Restaurant restaurant = getRestaurant(ownerId);
+
+        licenseNumber = required(
+                licenseNumber,
+                "FSSAI license number"
+        );
+
+        if (!licenseNumber.matches("\\d{14}")) {
+            throw new IllegalArgumentException(
+                    "FSSAI license number must contain exactly 14 digits."
+            );
+        }
+
+        validFrom = required(
+                validFrom,
+                "FSSAI valid-from date"
+        );
+
+        validUntil = required(
+                validUntil,
+                "FSSAI expiry date"
+        );
+
+        LocalDate fromDate;
+        LocalDate untilDate;
+
+        try {
+            fromDate = LocalDate.parse(validFrom);
+            untilDate = LocalDate.parse(validUntil);
+        } catch (Exception e) {
+            throw new IllegalArgumentException(
+                    "Please enter valid dates in YYYY-MM-DD format."
+            );
+        }
+
+        if (!untilDate.isAfter(fromDate)) {
+            throw new IllegalArgumentException(
+                    "FSSAI expiry date must be after the valid-from date."
+            );
+        }
+
+        // Replace document only if a new document is uploaded
+        if (document != null && !document.isEmpty()) {
+
+            String documentFilename =
+                    fileStorageService.saveFssaiDocument(document);
+
+            restaurant.setFssaiDocumentFilename(documentFilename);
+        }
+
+        // Existing document must be available if no replacement is uploaded
+        if (restaurant.getFssaiDocumentFilename() == null
+                || restaurant.getFssaiDocumentFilename().isBlank()) {
+
+            throw new IllegalArgumentException(
+                    "Please upload your FSSAI license document."
+            );
+        }
+
+        restaurant.setFssaiLicenseNumber(licenseNumber);
+        restaurant.setFssaiValidFrom(validFrom);
+        restaurant.setFssaiValidUntil(validUntil);
+
+        // Require admin verification after an update
+        restaurant.setFssaiVerificationStatus("PENDING");
+
+        Restaurant savedRestaurant =
+                restaurantRepository.save(restaurant);
+
+        return toProfileResponse(owner, savedRestaurant);
+    }
+
+    // ==========================================
     // FIND RESTAURANT OWNER
-    // =========================
+    // ==========================================
 
     private RestaurantOwner getOwner(Long ownerId) {
 
         if (ownerId == null) {
             throw new IllegalArgumentException(
-                    "Owner ID is required.");
+                    "Owner ID is required."
+            );
         }
 
         return ownerRepository.findById(ownerId)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
-                                "Restaurant owner was not found."));
+                                "Restaurant owner was not found."
+                        )
+                );
     }
 
-    // =========================
+    // ==========================================
     // FIND OWNER'S RESTAURANT
-    // =========================
+    // ==========================================
 
     private Restaurant getRestaurant(Long ownerId) {
 
@@ -393,12 +606,14 @@ public class RestaurantOwnerService {
                 .findByRestaurantOwner_Id(ownerId)
                 .orElseThrow(() ->
                         new IllegalArgumentException(
-                                "Restaurant details were not found for this owner."));
+                                "Restaurant details were not found for this owner."
+                        )
+                );
     }
 
-    // =========================
+    // ==========================================
     // CONVERT TO PROFILE RESPONSE
-    // =========================
+    // ==========================================
 
     private RestaurantOwnerProfileResponse toProfileResponse(
             RestaurantOwner owner,
@@ -410,10 +625,8 @@ public class RestaurantOwnerService {
                 owner.getEmail(),
                 owner.getPhone(),
 
-                // Main address
                 owner.getAddress(),
 
-                // Separate address fields
                 owner.getStreet(),
                 owner.getCity(),
                 owner.getState(),
@@ -434,51 +647,58 @@ public class RestaurantOwnerService {
                 restaurant.isFreeDelivery(),
                 restaurant.getRating(),
 
-                // Opening information
                 owner.getOpeningTime(),
                 owner.getClosingTime(),
                 owner.getOpeningHours(),
                 owner.isOpen(),
 
-                // Restaurant map location
                 restaurant.getLatitude(),
-                restaurant.getLongitude()
+                restaurant.getLongitude(),
+
+                // FSSAI details
+                restaurant.getFssaiLicenseNumber(),
+                restaurant.getFssaiValidFrom(),
+                restaurant.getFssaiValidUntil(),
+                restaurant.getFssaiVerificationStatus(),
+
+                restaurant.getFssaiDocumentFilename() != null
+                        && !restaurant.getFssaiDocumentFilename().isBlank()
         );
     }
 
-    // =========================
+    // ==========================================
     // NORMALIZE EMAIL
-    // =========================
+    // ==========================================
 
     private String normalizeEmail(String email) {
 
         if (email == null || email.isBlank()) {
             throw new IllegalArgumentException(
-                    "Email is required.");
+                    "Email is required."
+            );
         }
 
         return email.trim().toLowerCase(Locale.ROOT);
     }
 
-    // =========================
+    // ==========================================
     // VALIDATE REQUIRED FIELDS
-    // =========================
+    // ==========================================
 
-    private String required(
-            String value,
-            String fieldName) {
+    private String required(String value, String fieldName) {
 
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(
-                    fieldName + " is required.");
+                    fieldName + " is required."
+            );
         }
 
         return value.trim();
     }
 
-    // =========================
+    // ==========================================
     // CONVERT BLANK TO NULL
-    // =========================
+    // ==========================================
 
     private String trimToNull(String value) {
 

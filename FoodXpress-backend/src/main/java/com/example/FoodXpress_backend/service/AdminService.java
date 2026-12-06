@@ -1,8 +1,13 @@
+
 package com.example.FoodXpress_backend.service;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 
+import org.springframework.core.io.Resource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +37,18 @@ import com.example.FoodXpress_backend.repository.CustomerOrderRepository;
 @Service
 public class AdminService {
 
+    private static final BigDecimal NEW_COMMISSION =
+            new BigDecimal("12.00");
+
+    private static final BigDecimal STANDARD_COMMISSION =
+            new BigDecimal("18.00");
+
+    private static final BigDecimal PREMIUM_COMMISSION =
+            new BigDecimal("20.00");
+
+    private static final long STANDARD_DAYS = 90;
+    private static final long PREMIUM_ORDERS = 200;
+
     private final AdminRepository adminRepository;
     private final CustomerRepository customerRepository;
     private final CustomerAddressRepository customerAddressRepository;
@@ -39,6 +56,9 @@ public class AdminService {
     private final CustomerOrderRepository customerOrderRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final LocalFileStorageService localFileStorageService;
+    private final EmailService emailService;
+    private final AdminLoginOtpService adminLoginOtpService;
 
     public AdminService(
             AdminRepository adminRepository,
@@ -47,7 +67,10 @@ public class AdminService {
             RestaurantRepository restaurantRepository,
             CustomerOrderRepository customerOrderRepository,
             PasswordEncoder passwordEncoder,
-            JwtService jwtService) {
+            JwtService jwtService,
+            LocalFileStorageService localFileStorageService,
+            EmailService emailService,
+            AdminLoginOtpService adminLoginOtpService) {
 
         this.adminRepository = adminRepository;
         this.customerRepository = customerRepository;
@@ -56,10 +79,14 @@ public class AdminService {
         this.customerOrderRepository = customerOrderRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.localFileStorageService = localFileStorageService;
+        this.emailService = emailService;
+        this.adminLoginOtpService = adminLoginOtpService;
     }
 
     // =========================
     // ADMIN LOGIN
+    // OTP MUST BE VERIFIED FIRST
     // =========================
 
     @Transactional(readOnly = true)
@@ -84,6 +111,11 @@ public class AdminService {
                         new IllegalArgumentException(
                                 "Invalid email or password."));
 
+        if (!admin.isActive()) {
+            throw new IllegalArgumentException(
+                    "This admin account is inactive.");
+        }
+
         if (!passwordEncoder.matches(
                 request.getPassword(),
                 admin.getPassword())) {
@@ -92,10 +124,9 @@ public class AdminService {
                     "Invalid email or password.");
         }
 
-        if (!admin.isActive()) {
-            throw new IllegalArgumentException(
-                    "This admin account is inactive.");
-        }
+        // Consume the verified OTP only after the password is correct.
+        // A failed password attempt does not consume the verified OTP.
+        adminLoginOtpService.consumeVerifiedOtp(email);
 
         String token = jwtService.generateAdminToken(
                 admin.getId(),
@@ -123,12 +154,7 @@ public class AdminService {
     }
 
     // =========================
-    // GET SINGLE RESTAURANT DETAILS
-    // =========================
-    //
-    // This is used when Admin clicks VIEW.
-    // It fetches the latest restaurant + owner
-    // information directly from the database.
+    // GET SINGLE RESTAURANT
     // =========================
 
     @Transactional(readOnly = true)
@@ -141,6 +167,25 @@ public class AdminService {
     }
 
     // =========================
+    // GET RESTAURANT FSSAI DOCUMENT
+    // =========================
+
+    @Transactional(readOnly = true)
+    public Resource getFssaiDocument(Long restaurantId) {
+
+        Restaurant restaurant = getRestaurant(restaurantId);
+
+        String filename = restaurant.getFssaiDocumentFilename();
+
+        if (filename == null || filename.isBlank()) {
+            throw new IllegalArgumentException(
+                    "No FSSAI document has been uploaded for this restaurant.");
+        }
+
+        return localFileStorageService.loadFssaiDocument(filename);
+    }
+
+    // =========================
     // APPROVE RESTAURANT
     // =========================
 
@@ -149,16 +194,45 @@ public class AdminService {
 
         Restaurant restaurant = getRestaurant(restaurantId);
 
-        if (!"PENDING".equals(restaurant.getApprovalStatus())) {
+        if (!"PENDING".equalsIgnoreCase(
+                restaurant.getApprovalStatus())) {
+
             throw new IllegalArgumentException(
                     "Only pending restaurants can be approved.");
         }
 
+        LocalDateTime approvalDate = LocalDateTime.now();
+
         restaurant.setApprovalStatus("APPROVED");
         restaurant.setActive(true);
+        restaurant.setRejectionReason(null);
+        restaurant.setApprovedAt(approvalDate);
+        restaurant.setRestaurantCategory("NEW");
+        restaurant.setCommissionRate(NEW_COMMISSION);
+        restaurant.setCategoryUpdatedAt(approvalDate);
 
-        return toRestaurantResponse(
-                restaurantRepository.save(restaurant));
+        Restaurant savedRestaurant =
+                restaurantRepository.save(restaurant);
+
+        RestaurantOwner owner = savedRestaurant.getRestaurantOwner();
+
+        if (owner != null
+                && owner.getEmail() != null
+                && !owner.getEmail().isBlank()) {
+
+            try {
+                emailService.sendRestaurantApprovalEmail(
+                        savedRestaurant.getName(),
+                        owner.getEmail());
+
+            } catch (Exception exception) {
+                System.err.println(
+                        "Restaurant approval email could not be sent: "
+                        + exception.getMessage());
+            }
+        }
+
+        return toRestaurantResponse(savedRestaurant);
     }
 
     // =========================
@@ -166,20 +240,63 @@ public class AdminService {
     // =========================
 
     @Transactional
-    public AdminRestaurantResponse rejectRestaurant(Long restaurantId) {
+    public AdminRestaurantResponse rejectRestaurant(
+            Long restaurantId,
+            String reason) {
+
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException(
+                    "A rejection reason is required.");
+        }
+
+        String rejectionReason = reason.trim();
+
+        if (rejectionReason.length() < 5) {
+            throw new IllegalArgumentException(
+                    "Rejection reason must contain at least 5 characters.");
+        }
+
+        if (rejectionReason.length() > 1000) {
+            throw new IllegalArgumentException(
+                    "Rejection reason cannot exceed 1000 characters.");
+        }
 
         Restaurant restaurant = getRestaurant(restaurantId);
 
-        if (!"PENDING".equals(restaurant.getApprovalStatus())) {
+        if (!"PENDING".equalsIgnoreCase(
+                restaurant.getApprovalStatus())) {
+
             throw new IllegalArgumentException(
                     "Only pending restaurants can be rejected.");
         }
 
         restaurant.setApprovalStatus("REJECTED");
         restaurant.setActive(false);
+        restaurant.setRejectionReason(rejectionReason);
 
-        return toRestaurantResponse(
-                restaurantRepository.save(restaurant));
+        Restaurant savedRestaurant =
+                restaurantRepository.save(restaurant);
+
+        RestaurantOwner owner = savedRestaurant.getRestaurantOwner();
+
+        if (owner != null
+                && owner.getEmail() != null
+                && !owner.getEmail().isBlank()) {
+
+            try {
+                emailService.sendRestaurantRejectionEmail(
+                        savedRestaurant.getName(),
+                        owner.getEmail(),
+                        rejectionReason);
+
+            } catch (Exception exception) {
+                System.err.println(
+                        "Restaurant rejection email could not be sent: "
+                        + exception.getMessage());
+            }
+        }
+
+        return toRestaurantResponse(savedRestaurant);
     }
 
     // =========================
@@ -191,7 +308,9 @@ public class AdminService {
 
         Restaurant restaurant = getRestaurant(restaurantId);
 
-        if (!"APPROVED".equals(restaurant.getApprovalStatus())) {
+        if (!"APPROVED".equalsIgnoreCase(
+                restaurant.getApprovalStatus())) {
+
             throw new IllegalArgumentException(
                     "Only approved restaurants can be activated.");
         }
@@ -211,7 +330,9 @@ public class AdminService {
 
         Restaurant restaurant = getRestaurant(restaurantId);
 
-        if (!"APPROVED".equals(restaurant.getApprovalStatus())) {
+        if (!"APPROVED".equalsIgnoreCase(
+                restaurant.getApprovalStatus())) {
+
             throw new IllegalArgumentException(
                     "Only approved restaurants can be deactivated.");
         }
@@ -231,6 +352,7 @@ public class AdminService {
 
         return customerRepository.findAllByOrderByIdDesc()
                 .stream()
+                .filter(customer -> !customer.isDeleted())
                 .map(this::toCustomerResponse)
                 .toList();
     }
@@ -253,6 +375,7 @@ public class AdminService {
                         search,
                         search)
                 .stream()
+                .filter(customer -> !customer.isDeleted())
                 .map(this::toCustomerResponse)
                 .toList();
     }
@@ -266,6 +389,11 @@ public class AdminService {
 
         Customer customer = getCustomer(customerId);
 
+        if (customer.isDeleted()) {
+            throw new IllegalArgumentException(
+                    "Deleted customer account not found.");
+        }
+
         return toCustomerResponse(customer);
     }
 
@@ -277,6 +405,11 @@ public class AdminService {
     public AdminCustomerResponse blockCustomer(Long customerId) {
 
         Customer customer = getCustomer(customerId);
+
+        if (customer.isDeleted()) {
+            throw new IllegalArgumentException(
+                    "Deleted customer accounts cannot be blocked.");
+        }
 
         if (!customer.isActive()) {
             throw new IllegalArgumentException(
@@ -297,6 +430,11 @@ public class AdminService {
     public AdminCustomerResponse activateCustomer(Long customerId) {
 
         Customer customer = getCustomer(customerId);
+
+        if (customer.isDeleted()) {
+            throw new IllegalArgumentException(
+                    "Deleted customer accounts cannot be activated.");
+        }
 
         if (customer.isActive()) {
             throw new IllegalArgumentException(
@@ -379,56 +517,127 @@ public class AdminService {
     }
 
     // =========================
-    // CONVERT RESTAURANT RESPONSE
+    // AUTOMATIC RESTAURANT COMMISSION
     // =========================
 
     private AdminRestaurantResponse toRestaurantResponse(
-        Restaurant restaurant) {
+            Restaurant restaurant) {
 
-    RestaurantOwner owner = restaurant.getRestaurantOwner();
+        RestaurantOwner owner = restaurant.getRestaurantOwner();
 
-    return new AdminRestaurantResponse(
+        String fssaiDocumentFilename =
+                restaurant.getFssaiDocumentFilename();
 
-            // Restaurant details
-            restaurant.getId(),
-            restaurant.getName(),
-            restaurant.getCuisine(),
-            restaurant.getDescription(),
-            restaurant.getRating(),
-            restaurant.getDeliveryTimeMinutes(),
-            restaurant.getImageUrl(),
-            restaurant.getDeliveryCharge(),
-            restaurant.isFreeDelivery(),
+        boolean fssaiDocumentUploaded =
+                fssaiDocumentFilename != null
+                && !fssaiDocumentFilename.isBlank();
 
-            // Restaurant status
-            restaurant.isActive(),
-            restaurant.getApprovalStatus(),
+        String approvalStatus = restaurant.getApprovalStatus();
 
-            // Owner details
-            owner == null ? null : owner.getId(),
-            owner == null ? null : owner.getRestaurantName(),
-            owner == null ? null : owner.getEmail(),
-            owner == null ? null : owner.getPhone(),
+        boolean approved = approvalStatus != null
+                && "APPROVED".equalsIgnoreCase(approvalStatus);
 
-            // Main address
-            owner == null ? null : owner.getAddress(),
+        String category = null;
+        BigDecimal commissionRate = null;
+        LocalDateTime approvedAt = null;
 
-            // Separate address
-            owner == null ? null : owner.getStreet(),
-            owner == null ? null : owner.getCity(),
-            owner == null ? null : owner.getState(),
-            owner == null ? null : owner.getPincode(),
+        long daysSinceApproval = 0;
+        long completedOrders = 0;
+        long ordersRemainingForPremium = 0;
+        double premiumProgressPercent = 0.0;
 
-            // Opening information
-            owner == null ? null : owner.getOpeningTime(),
-            owner == null ? null : owner.getClosingTime(),
-            owner == null ? null : owner.getOpeningHours(),
-            owner != null && owner.isOpen()
-    );
-}
+        if (approved) {
+
+            approvedAt = restaurant.getApprovedAt();
+
+            if (approvedAt == null) {
+                approvedAt = restaurant.getRegisteredAt();
+            }
+
+            if (approvedAt != null) {
+                daysSinceApproval = Math.max(
+                        0,
+                        ChronoUnit.DAYS.between(
+                                approvedAt,
+                                LocalDateTime.now()));
+            }
+
+            completedOrders =
+                    customerOrderRepository
+                            .countCompletedOrdersForRestaurant(
+                                    restaurant.getId());
+
+            ordersRemainingForPremium = Math.max(
+                    0,
+                    PREMIUM_ORDERS - completedOrders);
+
+            premiumProgressPercent = Math.min(
+                    100.0,
+                    (completedOrders * 100.0) / PREMIUM_ORDERS);
+
+            if (completedOrders >= PREMIUM_ORDERS) {
+
+                category = "PREMIUM";
+                commissionRate = PREMIUM_COMMISSION;
+
+            } else if (daysSinceApproval >= STANDARD_DAYS) {
+
+                category = "STANDARD";
+                commissionRate = STANDARD_COMMISSION;
+
+            } else {
+
+                category = "NEW";
+                commissionRate = NEW_COMMISSION;
+            }
+        }
+
+        return new AdminRestaurantResponse(
+                restaurant.getId(),
+                restaurant.getName(),
+                restaurant.getCuisine(),
+                restaurant.getDescription(),
+                restaurant.getRating(),
+                restaurant.getDeliveryTimeMinutes(),
+                restaurant.getImageUrl(),
+                restaurant.getDeliveryCharge(),
+                restaurant.isFreeDelivery(),
+                restaurant.isActive(),
+                approvalStatus,
+                owner == null ? null : owner.getId(),
+                owner == null ? null : owner.getRestaurantName(),
+                owner == null ? null : owner.getEmail(),
+                owner == null ? null : owner.getPhone(),
+                owner == null ? null : owner.getAddress(),
+                owner == null ? null : owner.getStreet(),
+                owner == null ? null : owner.getCity(),
+                owner == null ? null : owner.getState(),
+                owner == null ? null : owner.getPincode(),
+                owner == null ? null : owner.getOpeningTime(),
+                owner == null ? null : owner.getClosingTime(),
+                owner == null ? null : owner.getOpeningHours(),
+                owner != null && owner.isOpen(),
+                restaurant.getFssaiLicenseNumber(),
+                restaurant.getFssaiValidFrom(),
+                restaurant.getFssaiValidUntil(),
+                restaurant.getFssaiVerificationStatus(),
+                fssaiDocumentUploaded,
+                fssaiDocumentFilename,
+                restaurant.getRejectionReason(),
+                category,
+                commissionRate,
+                restaurant.getRegisteredAt(),
+                approved ? restaurant.getCategoryUpdatedAt() : null,
+                approvedAt,
+                daysSinceApproval,
+                completedOrders,
+                ordersRemainingForPremium,
+                premiumProgressPercent
+        );
+    }
 
     // =========================
-    // CONVERT CUSTOMER ADDRESS RESPONSE
+    // CONVERT CUSTOMER ADDRESS
     // =========================
 
     private AdminCustomerAddressResponse toCustomerAddressResponse(
@@ -467,6 +676,7 @@ public class AdminService {
                 customer.getEmail(),
                 customer.getPhone(),
                 customer.isActive(),
+                customer.isDeleted(),
                 addresses
         );
     }
@@ -478,10 +688,28 @@ public class AdminService {
     private AdminOrderItemResponse toOrderItemResponse(
             OrderItem item) {
 
+        String restaurantName;
+
+        if (item.getRestaurant() != null
+                && item.getRestaurant().getName() != null
+                && !item.getRestaurant().getName().isBlank()) {
+
+            restaurantName = item.getRestaurant().getName();
+
+        } else if (item.getRestaurantName() != null
+                && !item.getRestaurantName().isBlank()) {
+
+            restaurantName = item.getRestaurantName();
+
+        } else {
+
+            restaurantName = "Unknown Restaurant";
+        }
+
         return new AdminOrderItemResponse(
                 item.getId(),
                 item.getFoodName(),
-                item.getRestaurantName(),
+                restaurantName,
                 item.getRestaurant() == null
                         ? null
                         : item.getRestaurant().getId(),
@@ -509,32 +737,24 @@ public class AdminService {
 
         return new AdminOrderResponse(
                 order.getId(),
-
                 customer == null ? null : customer.getId(),
                 customer == null ? null : customer.getName(),
                 customer == null ? null : customer.getEmail(),
                 customer == null ? null : customer.getPhone(),
-
                 order.getOrderDate(),
                 order.getStatus(),
-
                 order.getSubtotal(),
                 order.getCouponCode(),
                 order.getDiscountAmount(),
                 order.getTotalAmount(),
-
                 order.getPaymentMethod(),
                 order.getPaymentStatus(),
-
                 order.getRazorpayOrderId(),
                 order.getRazorpayPaymentId(),
-
                 order.getRefundId(),
                 order.getRefundStatus(),
                 order.getRefundDate(),
-
                 order.getCancellationReason(),
-
                 order.getAddressLabel(),
                 order.getRecipientName(),
                 order.getDeliveryPhone(),
@@ -542,7 +762,6 @@ public class AdminService {
                 order.getCity(),
                 order.getState(),
                 order.getPincode(),
-
                 itemResponses
         );
     }

@@ -1,4 +1,7 @@
+
 package com.example.FoodXpress_backend.dto;
+
+import org.springframework.web.multipart.MultipartFile;
 
 public class RestaurantOwnerRegisterRequest {
 
@@ -6,37 +9,45 @@ public class RestaurantOwnerRegisterRequest {
     private String email;
     private String phone;
 
-    // Main address
     private String address;
-
-    // Separate address fields used by Restaurant Profile
     private String street;
     private String city;
     private String state;
     private String pincode;
 
     private String cuisine;
-
     private String description;
+
+    // Existing image URL retained for profile compatibility
     private String imageUrl;
+
+    // Restaurant photo upload
+    private MultipartFile restaurantImage;
+
+    // FSSAI details
+    private String fssaiLicenseNumber;
+    private String fssaiValidFrom;
+    private String fssaiValidUntil;
+    private MultipartFile fssaiDocument;
 
     private int deliveryTimeMinutes = 30;
     private double deliveryCharge = 40.0;
     private boolean freeDelivery = false;
     private double rating = 0.0;
 
-    // Restaurant opening information
     private String openingTime;
     private String closingTime;
     private String openingHours;
     private boolean open = true;
 
-    // Restaurant map location
     private Double latitude;
     private Double longitude;
 
     private String password;
     private String confirmPassword;
+
+    // Restaurant registration email OTP
+    private String registrationOtp;
 
     public String getRestaurantName() {
         return restaurantName;
@@ -126,6 +137,46 @@ public class RestaurantOwnerRegisterRequest {
         this.imageUrl = imageUrl;
     }
 
+    public MultipartFile getRestaurantImage() {
+        return restaurantImage;
+    }
+
+    public void setRestaurantImage(MultipartFile restaurantImage) {
+        this.restaurantImage = restaurantImage;
+    }
+
+    public String getFssaiLicenseNumber() {
+        return fssaiLicenseNumber;
+    }
+
+    public void setFssaiLicenseNumber(String fssaiLicenseNumber) {
+        this.fssaiLicenseNumber = fssaiLicenseNumber;
+    }
+
+    public String getFssaiValidFrom() {
+        return fssaiValidFrom;
+    }
+
+    public void setFssaiValidFrom(String fssaiValidFrom) {
+        this.fssaiValidFrom = fssaiValidFrom;
+    }
+
+    public String getFssaiValidUntil() {
+        return fssaiValidUntil;
+    }
+
+    public void setFssaiValidUntil(String fssaiValidUntil) {
+        this.fssaiValidUntil = fssaiValidUntil;
+    }
+
+    public MultipartFile getFssaiDocument() {
+        return fssaiDocument;
+    }
+
+    public void setFssaiDocument(MultipartFile fssaiDocument) {
+        this.fssaiDocument = fssaiDocument;
+    }
+
     public int getDeliveryTimeMinutes() {
         return deliveryTimeMinutes;
     }
@@ -190,10 +241,6 @@ public class RestaurantOwnerRegisterRequest {
         this.open = open;
     }
 
-    // ==========================================
-    // RESTAURANT LOCATION
-    // ==========================================
-
     public Double getLatitude() {
         return latitude;
     }
@@ -224,5 +271,14 @@ public class RestaurantOwnerRegisterRequest {
 
     public void setConfirmPassword(String confirmPassword) {
         this.confirmPassword = confirmPassword;
+    }
+
+    // Registration OTP getter and setter
+    public String getRegistrationOtp() {
+        return registrationOtp;
+    }
+
+    public void setRegistrationOtp(String registrationOtp) {
+        this.registrationOtp = registrationOtp;
     }
 }

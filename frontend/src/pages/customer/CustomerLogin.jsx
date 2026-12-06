@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
@@ -23,6 +24,7 @@ function CustomerLogin() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
@@ -419,7 +421,7 @@ function CustomerLogin() {
             />
 
             <img
-              src="https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=85"
+              src="https://images.unsplash.com/photo-1568901346375-23c9450c58bd?w=500&auto=format&fit=crop&q=85"
               alt="Delicious burger"
               className="rounded-4 shadow"
               style={{
@@ -535,6 +537,7 @@ function CustomerLogin() {
                 />
               </div>
 
+              {/* PASSWORD WITH SHOW / HIDE BUTTON */}
               <div className="mb-2">
                 <label
                   htmlFor="loginPassword"
@@ -543,20 +546,80 @@ function CustomerLogin() {
                   ♙ Password
                 </label>
 
-                <input
-                  id="loginPassword"
-                  type="password"
-                  className="form-control"
-                  style={inputStyle}
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(event) =>
-                    setPassword(event.target.value)
-                  }
-                  autoComplete="current-password"
-                  required
-                  disabled={loginDisabled}
-                />
+                <div className="position-relative">
+                  <input
+                    id="loginPassword"
+                    type={showPassword ? "text" : "password"}
+                    className="form-control"
+                    style={{
+                      ...inputStyle,
+                      paddingRight: "42px",
+                    }}
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(event) =>
+                      setPassword(event.target.value)
+                    }
+                    autoComplete="current-password"
+                    required
+                    disabled={loginDisabled}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setShowPassword((previous) => !previous)
+                    }
+                    disabled={loginDisabled}
+                    aria-label={
+                      showPassword ? "Hide password" : "Show password"
+                    }
+                    title={
+                      showPassword ? "Hide password" : "Show password"
+                    }
+                    style={{
+                      position: "absolute",
+                      right: "10px",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      border: "none",
+                      background: "transparent",
+                      color: "#7028bc",
+                      cursor: loginDisabled ? "not-allowed" : "pointer",
+                      padding: "4px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="19"
+                      height="19"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      {showPassword ? (
+                        <>
+                          <path d="M3 3l18 18" />
+                          <path d="M10.6 10.6a2 2 0 002.8 2.8" />
+                          <path d="M9.9 5.2A10.8 10.8 0 0112 5c5 0 9 7 9 7a14 14 0 01-3 3.7" />
+                          <path d="M6.2 6.2C3.6 8 2 12 2 12s4 7 10 7a9.8 9.8 0 004-.8" />
+                        </>
+                      ) : (
+                        <>
+                          <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </>
+                      )}
+                    </svg>
+                  </button>
+                </div>
               </div>
 
               {/* FORGOT PASSWORD LINK */}

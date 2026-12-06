@@ -19,7 +19,12 @@ public record CustomerOrderResponse(
         String refundId,
         String refundStatus,
         LocalDateTime refundDate,
-        String cancellationReason
+        String cancellationReason,
+
+        // Customer delivery destination GPS
+        Double deliveryLatitude,
+        Double deliveryLongitude,
+        String deliveryFormattedAddress
 ) {
 
     // Backward-compatible constructor for existing restaurant-owner code.
@@ -44,6 +49,9 @@ public record CustomerOrderResponse(
                 totalAmount,
                 items,
                 message,
+                null,
+                null,
+                null,
                 null,
                 null,
                 null,

@@ -1,9 +1,47 @@
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 const API_BASE_URL = import.meta.env.DEV
   ? "http://localhost:8080"
   : "https://foodxpress-fmpb.onrender.com";
+
+const NOTIFICATION_STORAGE_KEY = "foodXpressAdminNotifications";
+const SNAPSHOT_STORAGE_KEY = "foodXpressAdminNotificationSnapshot";
+
+function readStoredNotifications() {
+  try {
+    return JSON.parse(localStorage.getItem(NOTIFICATION_STORAGE_KEY) || "[]");
+  } catch {
+    return [];
+  }
+}
+
+function readStoredSnapshot() {
+  try {
+    return JSON.parse(localStorage.getItem(SNAPSHOT_STORAGE_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
+
+function getArray(data, key) {
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.[key])) return data[key];
+  if (Array.isArray(data?.content)) return data.content;
+  return [];
+}
+
+function getRecordId(record) {
+  return String(
+    record?.id ??
+      record?.reviewId ??
+      record?.orderId ??
+      record?.customerId ??
+      record?.restaurantId ??
+      ""
+  );
+}
 
 function AdminDashboard() {
   const navigate = useNavigate();
@@ -20,6 +58,9 @@ function AdminDashboard() {
   });
 
   const [recentOrders, setRecentOrders] = useState([]);
+  const [allOrders, setAllOrders] = useState([]);
+  const [analyticsPeriod, setAnalyticsPeriod] = useState("ALL");
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -27,6 +68,8 @@ function AdminDashboard() {
   const [showSearchResults, setShowSearchResults] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+
+  const [notifications, setNotifications] = useState(readStoredNotifications);
 
   const handleLogout = () => {
     localStorage.removeItem("adminToken");
@@ -43,22 +86,28 @@ function AdminDashboard() {
     { label: "Orders", icon: "🛒", path: "/admin/orders" },
     { label: "Food Categories", icon: "🍽️", path: "/admin/food-categories" },
     { label: "Coupons & Offers", icon: "🎟️", path: "/admin/coupons" },
+    { label: "Ratings & Reviews", icon: "⭐", path: "/admin/reviews" },
     { label: "Payments & Refunds", icon: "💳", path: "/admin/payments" },
+    { label: "COD Deposits", icon: "💰", path: "/admin/cod-deposits" },
+
+    // NEW: RESTAURANT PAYOUTS
     {
-  label: "COD Deposits",
-  icon: "💰",
-  path: "/admin/cod-deposits",
-},
-{
-  label: "Partner Payouts",
-  icon: "💸",
-  path: "/admin/delivery-partner-payouts"},
-  {
-  label: "Delivery Partners",
-  icon: "🛵",
-  path: "/admin/delivery-partners",
-},
-  
+      label: "Restaurant Payouts",
+      icon: "🏦",
+      path: "/admin/restaurant-payouts",
+    },
+
+    // EXISTING: DELIVERY PARTNER PAYOUTS
+    {
+      label: "Partner Payouts",
+      icon: "💸",
+      path: "/admin/delivery-partner-payouts",
+    },
+    {
+      label: "Delivery Partners",
+      icon: "🛵",
+      path: "/admin/delivery-partners",
+    },
   ];
 
   const handleNavigate = (path) => {
@@ -90,151 +139,588 @@ function AdminDashboard() {
     }
   };
 
-  // LOAD DASHBOARD DATA
-  const loadDashboardStats = useCallback(async () => {
-    const token = localStorage.getItem("adminToken");
+  // SAVE NOTIFICATIONS
+  const saveNotifications = (updatedNotifications) => {
+    const limitedNotifications = updatedNotifications.slice(0, 100);
 
-    if (!token) {
-      navigate("/admin/login", { replace: true });
+    setNotifications(limitedNotifications);
+
+    localStorage.setItem(
+      NOTIFICATION_STORAGE_KEY,
+      JSON.stringify(limitedNotifications)
+    );
+  };
+
+  // CREATE A NOTIFICATION
+  const createNotification = (id, title, description, icon, path) => ({
+    id,
+    title,
+    description,
+    icon,
+    path,
+    createdAt: new Date().toISOString(),
+  });
+
+  // CHECK WHAT HAS CHANGED SINCE THE LAST REFRESH
+  const checkForUpdates = (
+    customers,
+    restaurants,
+    orders,
+    categories,
+    reviews
+  ) => {
+    const previousSnapshot = readStoredSnapshot();
+
+    const currentSnapshot = {
+      customers: customers.map((item) => ({
+        id: getRecordId(item),
+      })),
+
+      restaurants: restaurants.map((item) => ({
+        id: getRecordId(item),
+        approvalStatus: String(item.approvalStatus || "").toUpperCase(),
+      })),
+
+      orders: orders.map((item) => ({
+        id: getRecordId(item),
+        status: String(item.status || "").toUpperCase(),
+        paymentStatus: String(item.paymentStatus || "").toUpperCase(),
+        refundStatus: String(item.refundStatus || "").toUpperCase(),
+      })),
+
+      categories: categories.map((item) => ({
+        id: getRecordId(item),
+      })),
+
+      reviews: reviews.map((item) => ({
+        id: getRecordId(item),
+      })),
+    };
+
+    const newNotifications = [];
+
+    if (!previousSnapshot) {
+      restaurants
+        .filter(
+          (restaurant) =>
+            String(restaurant.approvalStatus || "").toUpperCase() ===
+            "PENDING"
+        )
+        .forEach((restaurant) => {
+          const id = getRecordId(restaurant);
+
+          newNotifications.push(
+            createNotification(
+              `initial-pending-restaurant-${id}`,
+              "Restaurant approval pending",
+              `${restaurant.name || "A restaurant"} is waiting for approval.`,
+              "🏪",
+              "/admin/restaurants"
+            )
+          );
+        });
+
+      localStorage.setItem(
+        SNAPSHOT_STORAGE_KEY,
+        JSON.stringify(currentSnapshot)
+      );
+
+      if (newNotifications.length > 0) {
+        const existing = readStoredNotifications();
+        saveNotifications([...newNotifications, ...existing]);
+      }
+
       return;
     }
 
-    setLoading(true);
-    setError("");
+    const previousCustomers = previousSnapshot.customers || [];
+    const previousRestaurants = previousSnapshot.restaurants || [];
+    const previousOrders = previousSnapshot.orders || [];
+    const previousCategories = previousSnapshot.categories || [];
+    const previousReviews = previousSnapshot.reviews || [];
 
-    try {
-      const headers = {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/json",
-      };
+    // NEW CUSTOMERS
+    const oldCustomerIds = new Set(
+      previousCustomers.map((item) => item.id)
+    );
 
-      const endpoints = [
-        `${API_BASE_URL}/api/admin/customers`,
-        `${API_BASE_URL}/api/admin/restaurants`,
-        `${API_BASE_URL}/api/admin/orders`,
-        `${API_BASE_URL}/api/admin/food-categories`,
-      ];
+    const newCustomers = currentSnapshot.customers.filter(
+      (item) => item.id && !oldCustomerIds.has(item.id)
+    );
 
-      const responses = await Promise.all(
-        endpoints.map((url) =>
-          fetch(url, { method: "GET", headers })
+    newCustomers.forEach((customer) => {
+      newNotifications.push(
+        createNotification(
+          `new-customer-${customer.id}`,
+          "New customer registered",
+          "A new customer has registered on Food Xpress.",
+          "👥",
+          "/admin/customers"
         )
       );
+    });
 
-      if (responses.some((response) => response.status === 401)) {
-        handleLogout();
-        return;
-      }
+    // NEW RESTAURANTS
+    const oldRestaurantIds = new Set(
+      previousRestaurants.map((item) => item.id)
+    );
 
-      const results = await Promise.all(
-        responses.map(async (response) => ({
-          ok: response.ok,
-          data: await response.json().catch(() => ({})),
-        }))
+    const newRestaurants = currentSnapshot.restaurants.filter(
+      (item) => item.id && !oldRestaurantIds.has(item.id)
+    );
+
+    newRestaurants.forEach((restaurant) => {
+      newNotifications.push(
+        createNotification(
+          `new-restaurant-${restaurant.id}`,
+          "New restaurant registered",
+          "A new restaurant has registered on Food Xpress.",
+          "🏪",
+          "/admin/restaurants"
+        )
       );
+    });
 
-      const labels = [
-        "customers",
-        "restaurants",
-        "orders",
-        "food categories",
-      ];
+    // RESTAURANT APPROVAL STATUS CHANGES
+    const oldRestaurantMap = new Map(
+      previousRestaurants.map((item) => [item.id, item])
+    );
 
-      const failedIndex = results.findIndex((result) => !result.ok);
+    currentSnapshot.restaurants.forEach((restaurant) => {
+      const previous = oldRestaurantMap.get(restaurant.id);
 
-      if (failedIndex !== -1) {
-        throw new Error(
-          results[failedIndex].data.message ||
-            `Unable to load ${labels[failedIndex]}.`
+      if (
+        previous &&
+        previous.approvalStatus !== "PENDING" &&
+        restaurant.approvalStatus === "PENDING"
+      ) {
+        newNotifications.push(
+          createNotification(
+            `restaurant-pending-${restaurant.id}-${Date.now()}`,
+            "Restaurant approval required",
+            "A restaurant is waiting for admin approval.",
+            "⏳",
+            "/admin/restaurants"
+          )
+        );
+      }
+    });
+
+    // NEW ORDERS
+    const oldOrderIds = new Set(
+      previousOrders.map((item) => item.id)
+    );
+
+    const newOrders = currentSnapshot.orders.filter(
+      (item) => item.id && !oldOrderIds.has(item.id)
+    );
+
+    newOrders.forEach((order) => {
+      newNotifications.push(
+        createNotification(
+          `new-order-${order.id}`,
+          "New order received",
+          `A new customer order #${order.id} has been placed.`,
+          "🛒",
+          "/admin/orders"
+        )
+      );
+    });
+
+    // ORDER STATUS, PAYMENT AND REFUND UPDATES
+    const oldOrderMap = new Map(
+      previousOrders.map((item) => [item.id, item])
+    );
+
+    currentSnapshot.orders.forEach((order) => {
+      const previous = oldOrderMap.get(order.id);
+
+      if (!previous) return;
+
+      if (
+        previous.status !== order.status &&
+        order.status === "DELIVERED"
+      ) {
+        newNotifications.push(
+          createNotification(
+            `order-delivered-${order.id}`,
+            "Order completed",
+            `Order #${order.id} has been delivered successfully.`,
+            "✅",
+            "/admin/orders"
+          )
         );
       }
 
-      const getArray = (data, key) => {
-        if (Array.isArray(data)) return data;
-        if (Array.isArray(data?.[key])) return data[key];
-        if (Array.isArray(data?.content)) return data.content;
-        return [];
-      };
-
-      const customers = getArray(results[0].data, "customers");
-      const restaurants = getArray(results[1].data, "restaurants");
-      const orders = getArray(results[2].data, "orders");
-      const categories = getArray(results[3].data, "categories");
-
-      const pendingCount = restaurants.filter(
-        (restaurant) =>
-          String(restaurant.approvalStatus || "").toUpperCase() === "PENDING"
-      ).length;
-
-      const completedCount = orders.filter(
-        (order) =>
-          String(order.status || "").toUpperCase() === "DELIVERED"
-      ).length;
-
-      const cancelledCount = orders.filter(
-        (order) =>
-          String(order.status || "").toUpperCase() === "CANCELLED"
-      ).length;
-
-      setStats({
-        totalCustomers: customers.length,
-        totalRestaurants: restaurants.length,
-        pendingApprovals: pendingCount,
-        totalOrders: orders.length,
-        completedOrders: completedCount,
-        cancelledOrders: cancelledCount,
-        totalCategories: categories.length,
-      });
-
-      setRecentOrders(
-        [...orders]
-          .sort(
-            (a, b) =>
-              new Date(b.orderDate || 0).getTime() -
-              new Date(a.orderDate || 0).getTime()
+      if (
+        previous.status !== order.status &&
+        order.status === "CANCELLED"
+      ) {
+        newNotifications.push(
+          createNotification(
+            `order-cancelled-${order.id}`,
+            "Order cancelled",
+            `Order #${order.id} has been cancelled.`,
+            "❌",
+            "/admin/orders"
           )
-          .slice(0, 5)
+        );
+      }
+
+      if (
+        previous.paymentStatus !== order.paymentStatus &&
+        order.paymentStatus
+      ) {
+        newNotifications.push(
+          createNotification(
+            `payment-${order.id}-${order.paymentStatus}`,
+            "Payment status updated",
+            `Payment for order #${order.id} changed to ${order.paymentStatus.replaceAll("_", " ")}.`,
+            "💳",
+            "/admin/payments"
+          )
+        );
+      }
+
+      if (
+        previous.refundStatus !== order.refundStatus &&
+        order.refundStatus
+      ) {
+        newNotifications.push(
+          createNotification(
+            `refund-${order.id}-${order.refundStatus}`,
+            "Refund status updated",
+            `Refund for order #${order.id} changed to ${order.refundStatus.replaceAll("_", " ")}.`,
+            "💰",
+            "/admin/payments"
+          )
+        );
+      }
+    });
+
+    // NEW FOOD CATEGORIES
+    const oldCategoryIds = new Set(
+      previousCategories.map((item) => item.id)
+    );
+
+    const newCategories = currentSnapshot.categories.filter(
+      (item) => item.id && !oldCategoryIds.has(item.id)
+    );
+
+    newCategories.forEach((category) => {
+      newNotifications.push(
+        createNotification(
+          `new-category-${category.id}`,
+          "New food category added",
+          "A new food category has been added.",
+          "🍽️",
+          "/admin/food-categories"
+        )
       );
-    } catch (err) {
-      setError(err.message || "Unable to load dashboard statistics.");
-    } finally {
-      setLoading(false);
+    });
+
+    // NEW CUSTOMER REVIEWS
+    const oldReviewIds = new Set(
+      previousReviews.map((item) => item.id)
+    );
+
+    const newReviews = currentSnapshot.reviews.filter(
+      (item) => item.id && !oldReviewIds.has(item.id)
+    );
+
+    newReviews.forEach((review) => {
+      newNotifications.push(
+        createNotification(
+          `new-review-${review.id}`,
+          "New customer review received",
+          "A customer has submitted a new rating or review.",
+          "⭐",
+          "/admin/reviews"
+        )
+      );
+    });
+
+    localStorage.setItem(
+      SNAPSHOT_STORAGE_KEY,
+      JSON.stringify(currentSnapshot)
+    );
+
+    if (newNotifications.length > 0) {
+      const existing = readStoredNotifications();
+
+      const existingIds = new Set(
+        existing.map((item) => item.id)
+      );
+
+      const uniqueNewNotifications = newNotifications.filter(
+        (item) => !existingIds.has(item.id)
+      );
+
+      if (uniqueNewNotifications.length > 0) {
+        saveNotifications([...uniqueNewNotifications, ...existing]);
+      }
     }
-  }, [navigate]);
+  };
+
+  // LOAD DASHBOARD DATA
+  const loadDashboardStats = useCallback(
+    async (silent = false) => {
+      const token = localStorage.getItem("adminToken");
+
+      if (!token) {
+        navigate("/admin/login", { replace: true });
+        return;
+      }
+
+      if (!silent) {
+        setLoading(true);
+        setError("");
+      }
+
+      try {
+        const headers = {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+        };
+
+        const endpoints = [
+          `${API_BASE_URL}/api/admin/customers`,
+          `${API_BASE_URL}/api/admin/restaurants`,
+          `${API_BASE_URL}/api/admin/orders`,
+          `${API_BASE_URL}/api/admin/food-categories`,
+        ];
+
+        const responses = await Promise.all(
+          endpoints.map((url) =>
+            fetch(url, { method: "GET", headers })
+          )
+        );
+
+        if (responses.some((response) => response.status === 401)) {
+          handleLogout();
+          return;
+        }
+
+        const results = await Promise.all(
+          responses.map(async (response) => ({
+            ok: response.ok,
+            data: await response.json().catch(() => ({})),
+          }))
+        );
+
+        const labels = [
+          "customers",
+          "restaurants",
+          "orders",
+          "food categories",
+        ];
+
+        const failedIndex = results.findIndex(
+          (result) => !result.ok
+        );
+
+        if (failedIndex !== -1) {
+          throw new Error(
+            results[failedIndex].data.message ||
+              `Unable to load ${labels[failedIndex]}.`
+          );
+        }
+
+        const customers = getArray(results[0].data, "customers");
+        const restaurants = getArray(results[1].data, "restaurants");
+        const orders = getArray(results[2].data, "orders");
+        const categories = getArray(results[3].data, "categories");
+
+        // REVIEWS ARE OPTIONAL FOR DASHBOARD STATISTICS.
+        let reviews = [];
+
+        try {
+          const reviewResponse = await fetch(
+            `${API_BASE_URL}/api/reviews/admin/all`,
+            { method: "GET", headers }
+          );
+
+          if (reviewResponse.ok) {
+            const reviewData = await reviewResponse.json();
+            reviews = getArray(reviewData, "reviews");
+          }
+        } catch (reviewError) {
+          console.warn(
+            "Unable to check review notifications:",
+            reviewError
+          );
+        }
+
+        const pendingCount = restaurants.filter(
+          (restaurant) =>
+            String(restaurant.approvalStatus || "").toUpperCase() ===
+            "PENDING"
+        ).length;
+
+        const completedCount = orders.filter(
+          (order) =>
+            String(order.status || "").toUpperCase() === "DELIVERED"
+        ).length;
+
+        const cancelledCount = orders.filter(
+          (order) =>
+            String(order.status || "").toUpperCase() === "CANCELLED"
+        ).length;
+
+        setStats({
+          totalCustomers: customers.length,
+          totalRestaurants: restaurants.length,
+          pendingApprovals: pendingCount,
+          totalOrders: orders.length,
+          completedOrders: completedCount,
+          cancelledOrders: cancelledCount,
+          totalCategories: categories.length,
+        });
+
+        setAllOrders(orders);
+
+        setRecentOrders(
+          [...orders]
+            .sort(
+              (a, b) =>
+                new Date(b.orderDate || 0).getTime() -
+                new Date(a.orderDate || 0).getTime()
+            )
+            .slice(0, 5)
+        );
+
+        checkForUpdates(
+          customers,
+          restaurants,
+          orders,
+          categories,
+          reviews
+        );
+      } catch (err) {
+        if (!silent) {
+          setError(
+            err.message || "Unable to load dashboard statistics."
+          );
+        }
+
+        console.error("Dashboard loading error:", err);
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [navigate]
+  );
 
   useEffect(() => {
     loadDashboardStats();
+
+    const notificationInterval = setInterval(() => {
+      loadDashboardStats(true);
+    }, 30000);
+
+    return () => clearInterval(notificationInterval);
   }, [loadDashboardStats]);
 
-  // NOTIFICATIONS
-  const notifications = [];
+  // CLEAR ALL NOTIFICATIONS
+  const clearNotifications = () => {
+    saveNotifications([]);
+  };
 
-  if (Number(stats.pendingApprovals) > 0) {
-    notifications.push({
-      title: "Restaurant approvals pending",
-      description: `${stats.pendingApprovals} restaurant(s) are waiting for approval.`,
-      icon: "🏪",
-      path: "/admin/restaurants",
-    });
-  }
+  const notificationCount = notifications.length;
 
-  if (Number(stats.totalOrders) > 0) {
-    notifications.push({
-      title: "Order activity",
-      description: `${stats.totalOrders} orders are recorded on your platform.`,
-      icon: "🛒",
-      path: "/admin/orders",
-    });
-  }
+  // OVERALL PLATFORM ANALYTICS
+  const analytics = useMemo(() => {
+    const now = new Date();
 
-  if (Number(stats.totalCategories) > 0) {
-    notifications.push({
-      title: "Food categories",
-      description: `${stats.totalCategories} food categories are configured.`,
-      icon: "🍽️",
-      path: "/admin/food-categories",
+    const filteredOrders = allOrders.filter((order) => {
+      if (analyticsPeriod === "ALL") return true;
+
+      const orderDate = new Date(order.orderDate);
+
+      if (Number.isNaN(orderDate.getTime())) return false;
+
+      if (analyticsPeriod === "TODAY") {
+        return orderDate.toDateString() === now.toDateString();
+      }
+
+      if (analyticsPeriod === "7D") {
+        const start = new Date(now);
+        start.setDate(now.getDate() - 6);
+        start.setHours(0, 0, 0, 0);
+        return orderDate >= start && orderDate <= now;
+      }
+
+      if (analyticsPeriod === "30D") {
+        const start = new Date(now);
+        start.setDate(now.getDate() - 29);
+        start.setHours(0, 0, 0, 0);
+        return orderDate >= start && orderDate <= now;
+      }
+
+      if (analyticsPeriod === "YEAR") {
+        return orderDate.getFullYear() === now.getFullYear();
+      }
+
+      return true;
     });
-  }
+
+    const delivered = filteredOrders.filter(
+      (order) =>
+        String(order.status || "").toUpperCase() === "DELIVERED"
+    );
+
+    const cancelled = filteredOrders.filter(
+      (order) =>
+        String(order.status || "").toUpperCase() === "CANCELLED"
+    );
+
+    const pending = filteredOrders.filter(
+      (order) =>
+        !["DELIVERED", "CANCELLED"].includes(
+          String(order.status || "").toUpperCase()
+        )
+    );
+
+    const paidOrders = filteredOrders.filter(
+      (order) =>
+        String(order.paymentStatus || "").toUpperCase() === "PAID"
+    );
+
+    const totalOrderValue = filteredOrders.reduce(
+      (sum, order) => sum + Number(order.totalAmount || 0),
+      0
+    );
+
+    const paidRevenue = paidOrders.reduce(
+      (sum, order) => sum + Number(order.totalAmount || 0),
+      0
+    );
+
+    const onlineOrders = filteredOrders.filter((order) =>
+      ["RAZORPAY", "ONLINE"].includes(
+        String(order.paymentMethod || "").toUpperCase()
+      )
+    );
+
+    const codOrders = filteredOrders.filter((order) =>
+      ["COD", "CASH_ON_DELIVERY"].includes(
+        String(order.paymentMethod || "").toUpperCase()
+      )
+    );
+
+    return {
+      totalOrders: filteredOrders.length,
+      delivered: delivered.length,
+      cancelled: cancelled.length,
+      pending: pending.length,
+      totalOrderValue,
+      paidRevenue,
+      onlineOrders: onlineOrders.length,
+      codOrders: codOrders.length,
+    };
+  }, [allOrders, analyticsPeriod]);
 
   // STATISTICS CARDS
   const dashboardCards = [
@@ -286,9 +772,9 @@ function AdminDashboard() {
       background: "#ffe8f3",
       path: "/admin/food-categories",
     },
-
   ];
 
+  // QUICK ACTIONS
   const quickActions = [
     {
       title: "Manage Restaurants",
@@ -315,24 +801,39 @@ function AdminDashboard() {
       path: "/admin/food-categories",
     },
     {
-  title: "Manage COD Deposits",
-  description: "Verify or reject delivery partner deposits",
-  icon: "💰",
-  path: "/admin/cod-deposits",
-},
+      title: "Ratings & Reviews",
+      description: "Manage customer ratings and reviews",
+      icon: "⭐",
+      path: "/admin/reviews",
+    },
+    {
+      title: "Manage COD Deposits",
+      description: "Verify or reject delivery partner deposits",
+      icon: "💰",
+      path: "/admin/cod-deposits",
+    },
 
-{
-  title: "Manage Partner Payouts",
-  description: "View and process delivery partner payments",
-  icon: "💸",
-  path: "/admin/delivery-partner-payouts",
-},
-{
-  title: "Manage Delivery Partners",
-  description: "Review and approve delivery partner registrations",
-  icon: "🛵",
-  path: "/admin/delivery-partners",
-},
+    // NEW: RESTAURANT PAYOUTS QUICK ACTION
+    {
+      title: "Manage Restaurant Payouts",
+      description: "Review, approve and process restaurant payments",
+      icon: "🏦",
+      path: "/admin/restaurant-payouts",
+    },
+
+    // EXISTING: DELIVERY PARTNER PAYOUTS
+    {
+      title: "Manage Partner Payouts",
+      description: "View and process delivery partner payments",
+      icon: "💸",
+      path: "/admin/delivery-partner-payouts",
+    },
+    {
+      title: "Manage Delivery Partners",
+      description: "Review and approve delivery partner registrations",
+      icon: "🛵",
+      path: "/admin/delivery-partners",
+    },
   ];
 
   const getOrderBadge = (status) => {
@@ -355,14 +856,8 @@ function AdminDashboard() {
           overflow-x: hidden;
         }
 
-        .admin-dashboard-responsive .row {
-          min-width: 0;
-        }
-
-        .admin-dashboard-responsive aside {
-          min-width: 0;
-        }
-
+        .admin-dashboard-responsive .row,
+        .admin-dashboard-responsive aside,
         .admin-dashboard-responsive header {
           min-width: 0;
         }
@@ -371,10 +866,7 @@ function AdminDashboard() {
           min-width: 180px;
         }
 
-        .admin-dashboard-responsive header form {
-          min-width: 0;
-        }
-
+        .admin-dashboard-responsive header form,
         .admin-dashboard-responsive header input {
           min-width: 0;
         }
@@ -582,9 +1074,7 @@ function AdminDashboard() {
       `}</style>
 
       <div className="row g-0 flex-grow-1">
-
         {/* LEFT SIDEBAR */}
-
         <aside
           className="col-12 col-md-3 col-lg-2 text-white d-flex flex-column"
           style={{ background: "#351078" }}
@@ -656,14 +1146,10 @@ function AdminDashboard() {
         </aside>
 
         {/* RIGHT DASHBOARD AREA */}
-
         <div className="col-12 col-md-9 col-lg-10 d-flex flex-column bg-light">
-
           {/* TOP HEADER */}
-
           <header className="bg-white shadow-sm px-3 px-lg-4 py-3">
             <div className="d-flex flex-wrap align-items-center justify-content-between gap-3">
-
               <div>
                 <h5 className="fw-bold mb-0" style={{ color: "#351078" }}>
                   Admin Dashboard
@@ -674,12 +1160,12 @@ function AdminDashboard() {
               </div>
 
               {/* SEARCH */}
-
-              <div className="position-relative flex-grow-1 mx-lg-3" style={{ maxWidth: "450px" }}>
+              <div
+                className="position-relative flex-grow-1 mx-lg-3"
+                style={{ maxWidth: "450px" }}
+              >
                 <form className="input-group" onSubmit={handleSearch}>
-                  <span className="input-group-text bg-light">
-                    🔍
-                  </span>
+                  <span className="input-group-text bg-light">🔍</span>
 
                   <input
                     type="search"
@@ -729,7 +1215,6 @@ function AdminDashboard() {
               </div>
 
               {/* NOTIFICATIONS */}
-
               <div className="position-relative">
                 <button
                   type="button"
@@ -742,9 +1227,9 @@ function AdminDashboard() {
                 >
                   🔔
 
-                  {notifications.length > 0 && (
+                  {notificationCount > 0 && (
                     <span className="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
-                      {notifications.length}
+                      {notificationCount > 99 ? "99+" : notificationCount}
                     </span>
                   )}
                 </button>
@@ -752,15 +1237,34 @@ function AdminDashboard() {
                 {showNotifications && (
                   <div
                     className="position-absolute end-0 bg-white shadow rounded-3 border mt-2"
-                    style={{ width: 320, maxWidth: "90vw", zIndex: 1050 }}
+                    style={{
+                      width: 360,
+                      maxWidth: "90vw",
+                      maxHeight: "75vh",
+                      overflowY: "auto",
+                      zIndex: 1050,
+                    }}
                   >
-                    <div className="p-3 border-bottom">
-                      <strong style={{ color: "#351078" }}>
-                        Notifications
-                      </strong>
-                      <span className="badge bg-primary ms-2">
-                        {notifications.length}
-                      </span>
+                    <div className="p-3 border-bottom d-flex justify-content-between align-items-center gap-2">
+                      <div>
+                        <strong style={{ color: "#351078" }}>
+                          Notifications
+                        </strong>
+
+                        <span className="badge bg-primary ms-2">
+                          {notificationCount}
+                        </span>
+                      </div>
+
+                      {notificationCount > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-danger"
+                          onClick={clearNotifications}
+                        >
+                          Clear all
+                        </button>
+                      )}
                     </div>
 
                     {loading ? (
@@ -769,39 +1273,50 @@ function AdminDashboard() {
                       </div>
                     ) : notifications.length === 0 ? (
                       <div className="p-4 text-center">
-                        <div className="fs-3">✓</div>
-                        <strong>No notifications</strong>
+                        <div className="fs-3">🔔</div>
+                        <strong>No new notifications</strong>
                         <p className="small text-muted mb-0">
-                          No pending platform updates.
+                          New platform activities will appear here automatically.
                         </p>
                       </div>
                     ) : (
-                      notifications.map((item, index) => (
+                      notifications.map((item) => (
                         <button
                           type="button"
-                          key={index}
+                          key={item.id}
                           className="dropdown-item text-wrap p-3 border-bottom"
                           onClick={() => handleNavigate(item.path)}
                         >
-                          <strong className="d-block">
-                            {item.icon} {item.title}
-                          </strong>
-                          <small className="text-muted">
-                            {item.description}
-                          </small>
+                          <div className="d-flex gap-2 align-items-start">
+                            <span className="fs-4">{item.icon}</span>
+
+                            <span className="flex-grow-1">
+                              <strong className="d-block">
+                                {item.title}
+                              </strong>
+
+                              <small className="text-muted d-block">
+                                {item.description}
+                              </small>
+
+                              <small className="text-secondary d-block mt-1">
+                                {item.createdAt
+                                  ? new Date(item.createdAt).toLocaleString()
+                                  : ""}
+                              </small>
+                            </span>
+                          </div>
                         </button>
                       ))
                     )}
 
                     <div className="p-2 text-center">
                       <button
+                        type="button"
                         className="btn btn-sm btn-outline-primary"
-                        onClick={() => {
-                          setShowNotifications(false);
-                          loadDashboardStats();
-                        }}
+                        onClick={() => loadDashboardStats()}
                       >
-                        Refresh Notifications
+                        ↻ Check for Updates
                       </button>
                     </div>
                   </div>
@@ -809,7 +1324,6 @@ function AdminDashboard() {
               </div>
 
               {/* PROFILE */}
-
               <div className="position-relative">
                 <button
                   type="button"
@@ -832,9 +1346,7 @@ function AdminDashboard() {
                   >
                     <div className="p-2 border-bottom mb-2">
                       <strong className="d-block">{adminName}</strong>
-                      <small className="text-muted">
-                        Administrator
-                      </small>
+                      <small className="text-muted">Administrator</small>
                     </div>
 
                     <button
@@ -846,19 +1358,17 @@ function AdminDashboard() {
                   </div>
                 )}
               </div>
-
             </div>
           </header>
 
           {/* MAIN CONTENT */}
-
           <main className="container-fluid p-3 p-lg-4 flex-grow-1">
-
             {/* WELCOME BANNER */}
-
             <div
               className="rounded-4 p-4 p-lg-5 text-white mb-4 shadow-sm"
-              style={{ background: "linear-gradient(110deg, #351078, #641bc2)" }}
+              style={{
+                background: "linear-gradient(110deg, #351078, #641bc2)",
+              }}
             >
               <div className="row align-items-center">
                 <div className="col-lg-8">
@@ -883,7 +1393,6 @@ function AdminDashboard() {
             </div>
 
             {/* ERROR */}
-
             {error && (
               <div className="alert alert-danger alert-dismissible">
                 {error}
@@ -897,7 +1406,6 @@ function AdminDashboard() {
             )}
 
             {/* PLATFORM OVERVIEW */}
-
             <div className="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
               <div>
                 <h4 className="fw-bold mb-1" style={{ color: "#351078" }}>
@@ -919,7 +1427,6 @@ function AdminDashboard() {
             </div>
 
             {/* STATISTICS */}
-
             <div className="row g-3 mb-4">
               {dashboardCards.map((card) => (
                 <div className="col-12 col-sm-6 col-xl-4" key={card.title}>
@@ -966,12 +1473,145 @@ function AdminDashboard() {
               ))}
             </div>
 
+            {/* OVERALL ANALYTICS */}
+            <div className="card border-0 shadow-sm mb-4">
+              <div className="card-header bg-white py-3">
+                <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                  <div>
+                    <h5 className="fw-bold mb-1" style={{ color: "#351078" }}>
+                      📊 Overall Platform Analytics
+                    </h5>
+                    <p className="text-muted small mb-0">
+                      Combined Food Xpress platform performance
+                    </p>
+                  </div>
+
+                  <select
+                    className="form-select"
+                    style={{ maxWidth: "190px" }}
+                    value={analyticsPeriod}
+                    onChange={(event) =>
+                      setAnalyticsPeriod(event.target.value)
+                    }
+                  >
+                    <option value="ALL">All Time</option>
+                    <option value="TODAY">Today</option>
+                    <option value="7D">Last 7 Days</option>
+                    <option value="30D">Last 30 Days</option>
+                    <option value="YEAR">This Year</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="card-body">
+                <div className="row g-3">
+                  {[
+                    {
+                      title: "Total Order Value",
+                      value: `₹${analytics.totalOrderValue.toFixed(2)}`,
+                      icon: "💰",
+                      color: "#641bc2",
+                      background: "#f4edff",
+                    },
+                    {
+                      title: "Paid Revenue",
+                      value: `₹${analytics.paidRevenue.toFixed(2)}`,
+                      icon: "💳",
+                      color: "#07885a",
+                      background: "#e1f7ed",
+                    },
+                    {
+                      title: "Total Orders",
+                      value: analytics.totalOrders,
+                      icon: "🛒",
+                      color: "#2876c8",
+                      background: "#e8f2ff",
+                    },
+                    {
+                      title: "Delivered Orders",
+                      value: analytics.delivered,
+                      icon: "✅",
+                      color: "#07885a",
+                      background: "#e1f7ed",
+                    },
+                    {
+                      title: "Pending Orders",
+                      value: analytics.pending,
+                      icon: "⏳",
+                      color: "#e58a13",
+                      background: "#fff1dc",
+                    },
+                    {
+                      title: "Cancelled Orders",
+                      value: analytics.cancelled,
+                      icon: "❌",
+                      color: "#dc3545",
+                      background: "#ffe8e8",
+                    },
+                    {
+                      title: "Online Orders",
+                      value: analytics.onlineOrders,
+                      icon: "📱",
+                      color: "#641bc2",
+                      background: "#f4edff",
+                    },
+                    {
+                      title: "COD Orders",
+                      value: analytics.codOrders,
+                      icon: "💵",
+                      color: "#dc2685",
+                      background: "#ffe8f3",
+                    },
+                  ].map((item) => (
+                    <div
+                      className="col-12 col-sm-6 col-xl-3"
+                      key={item.title}
+                    >
+                      <div className="rounded-3 border p-3 h-100">
+                        <div className="d-flex justify-content-between align-items-center gap-2">
+                          <div>
+                            <small className="text-muted">
+                              {item.title}
+                            </small>
+
+                            <h4
+                              className="fw-bold mt-2 mb-0"
+                              style={{ color: item.color }}
+                            >
+                              {loading ? "..." : item.value}
+                            </h4>
+                          </div>
+
+                          <span
+                            className="rounded-3 p-3 fs-4"
+                            style={{
+                              background: item.background,
+                              color: item.color,
+                            }}
+                          >
+                            {item.icon}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="alert alert-light border mt-3 mb-0">
+                  <small className="text-muted">
+                    Customer, restaurant and food-category totals above remain
+                    all-time platform totals. Order and payment figures follow
+                    the selected date filter. Paid Revenue is calculated from
+                    orders whose payment status is PAID. It does not represent
+                    Food Xpress platform profit or commission.
+                  </small>
+                </div>
+              </div>
+            </div>
+
             {/* QUICK ACTIONS AND RECENT ORDERS */}
-
             <div className="row g-4 mb-4">
-
               {/* QUICK ACTIONS */}
-
               <div className="col-12 col-lg-6">
                 <div className="card border-0 shadow-sm h-100">
                   <div className="card-header bg-white py-3">
@@ -1012,7 +1652,6 @@ function AdminDashboard() {
               </div>
 
               {/* RECENT ORDERS */}
-
               <div className="col-12 col-lg-6">
                 <div className="card border-0 shadow-sm h-100">
                   <div className="card-header bg-white py-3 d-flex justify-content-between align-items-center">
@@ -1059,7 +1698,9 @@ function AdminDashboard() {
                                 <td>
                                   <small>
                                     {order.orderDate
-                                      ? new Date(order.orderDate).toLocaleDateString()
+                                      ? new Date(
+                                          order.orderDate
+                                        ).toLocaleDateString()
                                       : "—"}
                                   </small>
                                 </td>
@@ -1069,8 +1710,14 @@ function AdminDashboard() {
                                 </td>
 
                                 <td>
-                                  <span className={`badge ${getOrderBadge(order.status)}`}>
-                                    {String(order.status || "UNKNOWN").replaceAll("_", " ")}
+                                  <span
+                                    className={`badge ${getOrderBadge(
+                                      order.status
+                                    )}`}
+                                  >
+                                    {String(
+                                      order.status || "UNKNOWN"
+                                    ).replaceAll("_", " ")}
                                   </span>
                                 </td>
                               </tr>
@@ -1082,11 +1729,9 @@ function AdminDashboard() {
                   </div>
                 </div>
               </div>
-
             </div>
 
             {/* PLATFORM STATUS */}
-
             <div className="card border-0 shadow-sm mb-4">
               <div className="card-header bg-white py-3">
                 <h5 className="fw-bold mb-0" style={{ color: "#351078" }}>
@@ -1131,18 +1776,17 @@ function AdminDashboard() {
                 </div>
               </div>
             </div>
-
           </main>
 
           {/* FOOTER */}
-
           <footer
             className="py-3 px-3 px-lg-4 text-white mt-auto"
             style={{ background: "#351078" }}
           >
             <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
               <span className="small">
-                <span style={{ color: "#ff8a00" }}>♨</span> Food Xpress Admin Panel
+                <span style={{ color: "#ff8a00" }}>♨</span> Food Xpress Admin
+                Panel
               </span>
 
               <span className="small">
@@ -1154,7 +1798,6 @@ function AdminDashboard() {
               </span>
             </div>
           </footer>
-
         </div>
       </div>
     </div>

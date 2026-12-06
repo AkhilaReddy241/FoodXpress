@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.service;
 
 import com.example.FoodXpress_backend.dto.CodDepositRequest;
@@ -51,11 +52,25 @@ public class CodDepositService {
                         "Delivery partner not found"
                 ));
 
-        DeliveryPartnerEarning earning =
+        if (request.orderId() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Order ID is required"
+            );
+        }
+
+        DeliveryPartnerEarning initialEarning =
                 earningRepository.findByCustomerOrder_Id(request.orderId())
                         .orElseThrow(() -> new ResponseStatusException(
                                 HttpStatus.NOT_FOUND,
                                 "COD earning record not found for this order"
+                        ));
+
+        DeliveryPartnerEarning earning =
+                earningRepository.findByIdForUpdate(initialEarning.getId())
+                        .orElseThrow(() -> new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "COD earning record not found"
                         ));
 
         if (earning.getDeliveryPartner() == null
@@ -66,7 +81,7 @@ public class CodDepositService {
             );
         }
 
-        if (!"COD".equalsIgnoreCase(earning.getPaymentMethod())) {
+        if (!isCodPaymentMethod(earning.getPaymentMethod())) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "This order is not a COD order"
@@ -86,7 +101,8 @@ public class CodDepositService {
             );
         }
 
-        BigDecimal codAmount = zeroIfNull(earning.getCodCollectedAmount());
+        BigDecimal codAmount =
+                zeroIfNull(earning.getCodCollectedAmount());
 
         if (codAmount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new ResponseStatusException(
@@ -106,10 +122,29 @@ public class CodDepositService {
             );
         }
 
-        String reference = request.transactionReference();
+        String senderUpiId = cleanValue(request.senderUpiId());
 
-        if (!"CASH".equals(method)
-                && (reference == null || reference.isBlank())) {
+        if ("UPI".equals(method) && senderUpiId == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Sender UPI ID is required for UPI deposits"
+            );
+        }
+
+        String bankAccountHolderName =
+                cleanValue(request.bankAccountHolderName());
+
+        if ("BANK_TRANSFER".equals(method)
+                && bankAccountHolderName == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Bank account holder name is required for bank transfers"
+            );
+        }
+
+        String reference = cleanValue(request.transactionReference());
+
+        if (!"CASH".equals(method) && reference == null) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Transaction reference is required for UPI or bank transfer"
@@ -152,15 +187,26 @@ public class CodDepositService {
         }
 
         CodDeposit deposit = new CodDeposit();
+
         deposit.setDeliveryPartner(partner);
         deposit.setEarning(earning);
         deposit.setAmount(request.amount());
         deposit.setDepositMethod(method);
-        deposit.setTransactionReference(
-                reference == null || reference.isBlank()
-                        ? null
-                        : reference.trim()
+
+        deposit.setSenderUpiId(
+                "UPI".equals(method) ? senderUpiId : null
         );
+
+        deposit.setBankAccountHolderName(
+                "BANK_TRANSFER".equals(method)
+                        ? bankAccountHolderName
+                        : null
+        );
+
+        deposit.setTransactionReference(
+                "CASH".equals(method) ? null : reference
+        );
+
         deposit.setStatus("PENDING");
 
         CodDeposit saved = codDepositRepository.save(deposit);
@@ -197,7 +243,35 @@ public class CodDepositService {
     }
 
     // =========================================================
-    // ADMIN: VERIFY DEPOSIT
+    // ADMIN: VIEW VERIFIED DEPOSITS
+    // =========================================================
+
+    @Transactional(readOnly = true)
+    public List<CodDepositResponse> getVerifiedDeposits() {
+
+        return codDepositRepository
+                .findByStatusOrderBySubmittedAtAsc("VERIFIED")
+                .stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    // =========================================================
+    // ADMIN: VIEW REJECTED DEPOSITS
+    // =========================================================
+
+    @Transactional(readOnly = true)
+    public List<CodDepositResponse> getRejectedDeposits() {
+
+        return codDepositRepository
+                .findByStatusOrderBySubmittedAtAsc("REJECTED")
+                .stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    // =========================================================
+    // ADMIN: VERIFY COD DEPOSIT
     // =========================================================
 
     @Transactional
@@ -219,6 +293,21 @@ public class CodDepositService {
             );
         }
 
+        if (deposit.getEarning() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "COD earning record not found for this deposit"
+            );
+        }
+
+        DeliveryPartnerEarning earning =
+                earningRepository.findByIdForUpdate(
+                        deposit.getEarning().getId()
+                ).orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "COD earning record not found"
+                ));
+
         deposit.setStatus("VERIFIED");
         deposit.setReviewedAt(LocalDateTime.now());
         deposit.setReviewedByAdminId(adminId);
@@ -226,29 +315,13 @@ public class CodDepositService {
 
         CodDeposit saved = codDepositRepository.saveAndFlush(deposit);
 
-        DeliveryPartnerEarning earning = saved.getEarning();
-
-        BigDecimal verifiedAmount = zeroIfNull(
-                codDepositRepository.getVerifiedAmountForEarning(earning.getId())
-        );
-
-        BigDecimal totalCodAmount = zeroIfNull(
-                earning.getCodCollectedAmount()
-        );
-
-        if (verifiedAmount.compareTo(totalCodAmount) >= 0) {
-            earning.setCodSettlementStatus("SETTLED");
-        } else {
-            earning.setCodSettlementStatus("PENDING");
-        }
-
-        earningRepository.save(earning);
+        updateCodSettlementStatus(earning);
 
         return toResponse(saved);
     }
 
     // =========================================================
-    // ADMIN: REJECT DEPOSIT
+    // ADMIN: REJECT COD DEPOSIT
     // =========================================================
 
     @Transactional
@@ -270,37 +343,64 @@ public class CodDepositService {
             );
         }
 
+        if (deposit.getEarning() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "COD earning record not found for this deposit"
+            );
+        }
+
+        DeliveryPartnerEarning earning =
+                earningRepository.findByIdForUpdate(
+                        deposit.getEarning().getId()
+                ).orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "COD earning record not found"
+                ));
+
         deposit.setStatus("REJECTED");
         deposit.setReviewedAt(LocalDateTime.now());
         deposit.setReviewedByAdminId(adminId);
         deposit.setAdminNote(cleanNote(adminNote));
 
-        CodDeposit saved = codDepositRepository.save(deposit);
+        CodDeposit saved = codDepositRepository.saveAndFlush(deposit);
 
-        // Recalculate settlement using verified deposits only.
-        DeliveryPartnerEarning earning = saved.getEarning();
+        updateCodSettlementStatus(earning);
 
+        return toResponse(saved);
+    }
+
+    // =========================================================
+    // UPDATE COD SETTLEMENT STATUS
+    // =========================================================
+
+    private void updateCodSettlementStatus(
+            DeliveryPartnerEarning earning
+    ) {
         BigDecimal verifiedAmount = zeroIfNull(
-                codDepositRepository.getVerifiedAmountForEarning(earning.getId())
+                codDepositRepository.getVerifiedAmountForEarning(
+                        earning.getId()
+                )
         );
 
         BigDecimal totalCodAmount = zeroIfNull(
                 earning.getCodCollectedAmount()
         );
 
-        earning.setCodSettlementStatus(
-                verifiedAmount.compareTo(totalCodAmount) >= 0
-                        ? "SETTLED"
-                        : "PENDING"
-        );
+        if (totalCodAmount.compareTo(BigDecimal.ZERO) > 0
+                && verifiedAmount.compareTo(totalCodAmount) >= 0) {
+
+            earning.setCodSettlementStatus("SETTLED");
+
+        } else {
+            earning.setCodSettlementStatus("PENDING");
+        }
 
         earningRepository.save(earning);
-
-        return toResponse(saved);
     }
 
     // =========================================================
-    // HELPERS
+    // RESPONSE MAPPER
     // =========================================================
 
     private CodDepositResponse toResponse(CodDeposit deposit) {
@@ -319,6 +419,8 @@ public class CodDepositService {
                 partner != null ? partner.getFullName() : null,
                 deposit.getAmount(),
                 deposit.getDepositMethod(),
+                deposit.getSenderUpiId(),
+                deposit.getBankAccountHolderName(),
                 deposit.getTransactionReference(),
                 deposit.getStatus(),
                 deposit.getSubmittedAt(),
@@ -326,6 +428,22 @@ public class CodDepositService {
                 deposit.getReviewedByAdminId(),
                 deposit.getAdminNote()
         );
+    }
+
+    // =========================================================
+    // HELPERS
+    // =========================================================
+
+    private boolean isCodPaymentMethod(String paymentMethod) {
+
+        if (paymentMethod == null) {
+            return false;
+        }
+
+        String method = paymentMethod.trim().toUpperCase(Locale.ROOT);
+
+        return "COD".equals(method)
+                || "CASH_ON_DELIVERY".equals(method);
     }
 
     private String normalizeMethod(String method) {
@@ -342,7 +460,17 @@ public class CodDepositService {
                 .replace(' ', '_');
     }
 
+    private String cleanValue(String value) {
+
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+
+        return value.trim();
+    }
+
     private String cleanNote(String note) {
+
         if (note == null || note.isBlank()) {
             return null;
         }
@@ -351,6 +479,7 @@ public class CodDepositService {
     }
 
     private BigDecimal zeroIfNull(BigDecimal value) {
+
         return value == null ? BigDecimal.ZERO : value;
     }
 }

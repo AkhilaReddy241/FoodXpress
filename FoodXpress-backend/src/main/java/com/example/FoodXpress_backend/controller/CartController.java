@@ -9,6 +9,7 @@ import com.example.FoodXpress_backend.dto.CustomerCouponResponse;
 import com.example.FoodXpress_backend.dto.UpdateCartItemRequest;
 import com.example.FoodXpress_backend.service.CartService;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
@@ -17,17 +18,17 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/cart")
-@CrossOrigin(
-    origins = {
+@CrossOrigin(origins = {
         "http://localhost:5173",
         "https://food-xpress-rust.vercel.app",
         "https://food-xpress-2e93gm43y-akhilareddy241.vercel.app"
-    }
-)
+})
 public class CartController {
 
     private final CartService cartService;
@@ -36,92 +37,104 @@ public class CartController {
         this.cartService = cartService;
     }
 
-    // Get the customer's cart.
     @GetMapping
     public CartResponse getCart(Authentication authentication) {
         return cartService.getCart(getCustomerId(authentication));
     }
 
-    // Get currently available coupons for customers.
     @GetMapping("/coupons")
     public List<CustomerCouponResponse> getAvailableCoupons(
             Authentication authentication) {
 
         return cartService.getAvailableCoupons(
-                getCustomerId(authentication)
-        );
+                getCustomerId(authentication));
     }
 
-    // Add an item to the cart.
     @PostMapping("/items")
     public ResponseEntity<CartResponse> addItem(
-            @Valid @RequestBody AddCartItemRequest request,
-            Authentication authentication) {
+            Authentication authentication,
+            @Valid @RequestBody AddCartItemRequest request) {
 
-        CartResponse cart = cartService.addItem(
-                getCustomerId(authentication),
-                request
-        );
+        CartResponse response = cartService.addItem(
+                getCustomerId(authentication), request);
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(cart);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    // Update cart item quantity.
+    @PostMapping("/replace")
+    public ResponseEntity<CartResponse> replaceCart(
+            Authentication authentication,
+            @Valid @RequestBody AddCartItemRequest request) {
+
+        CartResponse response = cartService.replaceCartWithItem(
+                getCustomerId(authentication), request);
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
     @PutMapping("/items/{cartItemId}")
     public CartResponse updateItem(
+            Authentication authentication,
             @PathVariable Long cartItemId,
-            @Valid @RequestBody UpdateCartItemRequest request,
-            Authentication authentication) {
+            @Valid @RequestBody UpdateCartItemRequest request) {
 
         return cartService.updateItem(
-                getCustomerId(authentication),
-                cartItemId,
-                request
-        );
+                getCustomerId(authentication), cartItemId, request);
     }
 
-    // Remove one cart item.
     @DeleteMapping("/items/{cartItemId}")
     public CartResponse removeItem(
-            @PathVariable Long cartItemId,
-            Authentication authentication) {
+            Authentication authentication,
+            @PathVariable Long cartItemId) {
 
         return cartService.removeItem(
-                getCustomerId(authentication),
-                cartItemId
-        );
+                getCustomerId(authentication), cartItemId);
     }
 
-    // Clear the customer's cart.
     @DeleteMapping
     public CartResponse clearCart(Authentication authentication) {
         return cartService.clearCart(getCustomerId(authentication));
     }
 
-    // Validate and apply a coupon to the current cart.
     @PostMapping("/coupon")
     public CouponResponse applyCoupon(
-            @Valid @RequestBody CouponRequest request,
-            Authentication authentication) {
+            Authentication authentication,
+            @Valid @RequestBody CouponRequest request) {
 
         return cartService.applyCoupon(
-                getCustomerId(authentication),
-                request
-        );
+                getCustomerId(authentication), request);
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, Object>> handleResponseStatusException(
+            ResponseStatusException exception,
+            HttpServletRequest request) {
+
+        HttpStatus status = HttpStatus.valueOf(
+                exception.getStatusCode().value());
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", status.value());
+        body.put("error", status.getReasonPhrase());
+        body.put("message", exception.getReason() != null
+                ? exception.getReason()
+                : status.getReasonPhrase());
+        body.put("path", request.getRequestURI());
+
+        return ResponseEntity.status(status).body(body);
     }
 
     private Long getCustomerId(Authentication authentication) {
 
-        if (authentication != null
-                && authentication.isAuthenticated()
-                && authentication.getPrincipal() instanceof Number number) {
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal() instanceof Number)) {
 
-            return number.longValue();
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Please log in before accessing your cart.");
         }
 
-        throw new ResponseStatusException(
-                HttpStatus.UNAUTHORIZED,
-                "Please log in before accessing your cart."
-        );
+        return ((Number) authentication.getPrincipal()).longValue();
     }
 }

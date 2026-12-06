@@ -16,7 +16,9 @@ import java.util.Optional;
 public interface CustomerOrderRepository
         extends JpaRepository<CustomerOrder, Long> {
 
+    // ============================================================
     // CUSTOMER ORDERS
+    // ============================================================
 
     List<CustomerOrder> findByCustomer_IdOrderByOrderDateDesc(
             Long customerId
@@ -39,13 +41,17 @@ public interface CustomerOrderRepository
             @Param("customerId") Long customerId
     );
 
+    // ============================================================
     // RESTAURANT OWNER ORDERS
+    // ============================================================
 
     @Query("""
         SELECT DISTINCT o
         FROM CustomerOrder o
-        JOIN o.items i
-        JOIN i.restaurant r
+        JOIN FETCH o.items i
+        JOIN FETCH i.restaurant r
+        LEFT JOIN FETCH o.customer
+        LEFT JOIN FETCH o.deliveryPartner
         WHERE r.restaurantOwner.id = :ownerId
         ORDER BY o.orderDate DESC
         """)
@@ -56,8 +62,10 @@ public interface CustomerOrderRepository
     @Query("""
         SELECT DISTINCT o
         FROM CustomerOrder o
-        JOIN o.items i
-        JOIN i.restaurant r
+        JOIN FETCH o.items i
+        JOIN FETCH i.restaurant r
+        LEFT JOIN FETCH o.customer
+        LEFT JOIN FETCH o.deliveryPartner
         WHERE o.id = :orderId
           AND r.restaurantOwner.id = :ownerId
         """)
@@ -66,7 +74,9 @@ public interface CustomerOrderRepository
             @Param("ownerId") Long ownerId
     );
 
+    // ============================================================
     // ADMIN: GET ALL ORDERS
+    // ============================================================
 
     @Query("""
         SELECT DISTINCT o
@@ -78,7 +88,9 @@ public interface CustomerOrderRepository
         """)
     List<CustomerOrder> findAllOrdersWithDetails();
 
+    // ============================================================
     // ADMIN: GET ORDER BY ID
+    // ============================================================
 
     @Query("""
         SELECT DISTINCT o
@@ -92,9 +104,9 @@ public interface CustomerOrderRepository
             @Param("orderId") Long orderId
     );
 
+    // ============================================================
     // DELIVERY PARTNER: AVAILABLE ORDERS
-    // Online payment: PAID
-    // COD: PENDING payment is allowed.
+    // ============================================================
 
     @Query("""
         SELECT DISTINCT o
@@ -124,7 +136,9 @@ public interface CustomerOrderRepository
             @Param("partnerId") Long partnerId
     );
 
+    // ============================================================
     // LOCK AVAILABLE ORDER BEFORE ACCEPTING OR REJECTING
+    // ============================================================
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
@@ -146,7 +160,9 @@ public interface CustomerOrderRepository
             @Param("orderId") Long orderId
     );
 
+    // ============================================================
     // DELIVERY PARTNER: ALL ASSIGNED ORDERS
+    // ============================================================
 
     @Query("""
         SELECT DISTINCT o
@@ -161,7 +177,9 @@ public interface CustomerOrderRepository
             @Param("partnerId") Long partnerId
     );
 
+    // ============================================================
     // DELIVERY PARTNER: ACTIVE DELIVERIES
+    // ============================================================
 
     @Query("""
         SELECT DISTINCT o
@@ -177,8 +195,9 @@ public interface CustomerOrderRepository
             @Param("partnerId") Long partnerId
     );
 
+    // ============================================================
     // DELIVERY PARTNER: DELIVERY HISTORY
-    // Includes completed and cancelled assigned orders.
+    // ============================================================
 
     @Query("""
         SELECT DISTINCT o
@@ -194,7 +213,9 @@ public interface CustomerOrderRepository
             @Param("partnerId") Long partnerId
     );
 
+    // ============================================================
     // DELIVERY PARTNER: COMPLETED DELIVERIES
+    // ============================================================
 
     List<CustomerOrder>
     findByDeliveryPartner_IdAndStatusOrderByOrderDateDesc(
@@ -202,7 +223,9 @@ public interface CustomerOrderRepository
             String status
     );
 
-    // DELIVERY PARTNER: LOCK AN ASSIGNED ORDER BEFORE STATUS UPDATE
+    // ============================================================
+    // DELIVERY PARTNER: LOCK ASSIGNED ORDER BEFORE STATUS UPDATE
+    // ============================================================
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
@@ -214,5 +237,24 @@ public interface CustomerOrderRepository
     Optional<CustomerOrder> findAssignedOrderForUpdate(
             @Param("orderId") Long orderId,
             @Param("partnerId") Long partnerId
+    );
+
+    // ============================================================
+    // RESTAURANT COMMISSION: COMPLETED ORDER COUNT
+    //
+    // Counts distinct delivered customer orders for one restaurant.
+    // Multiple food items from the same restaurant in one order
+    // count as ONE completed order.
+    // ============================================================
+
+    @Query("""
+        SELECT COUNT(DISTINCT o.id)
+        FROM CustomerOrder o
+        JOIN o.items i
+        WHERE i.restaurant.id = :restaurantId
+          AND UPPER(o.status) = 'DELIVERED'
+        """)
+    long countCompletedOrdersForRestaurant(
+            @Param("restaurantId") Long restaurantId
     );
 }

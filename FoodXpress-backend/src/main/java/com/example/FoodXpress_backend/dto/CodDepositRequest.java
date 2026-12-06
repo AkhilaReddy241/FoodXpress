@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.dto;
 
 import jakarta.validation.constraints.DecimalMin;
@@ -22,6 +23,12 @@ public record CodDepositRequest(
         @NotBlank(message = "Deposit method is required.")
         @Size(max = 30, message = "Deposit method is too long.")
         String depositMethod,
+
+        @Size(max = 120, message = "Sender UPI ID cannot exceed 120 characters.")
+        String senderUpiId,
+
+        @Size(max = 150, message = "Bank account holder name cannot exceed 150 characters.")
+        String bankAccountHolderName,
 
         @Size(
                 max = 120,

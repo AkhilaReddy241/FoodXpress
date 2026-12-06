@@ -9,6 +9,7 @@ public record AdminCustomerResponse(
         String email,
         String phone,
         boolean active,
+        boolean deleted,
         List<AdminCustomerAddressResponse> addresses
 ) {
 }

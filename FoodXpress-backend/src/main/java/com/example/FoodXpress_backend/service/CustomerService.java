@@ -7,8 +7,12 @@ import com.example.FoodXpress_backend.dto.CustomerRegisterRequest;
 import com.example.FoodXpress_backend.dto.CustomerRegisterResponse;
 import com.example.FoodXpress_backend.dto.CustomerProfileResponse;
 import com.example.FoodXpress_backend.dto.CustomerProfileUpdateRequest;
+
 import com.example.FoodXpress_backend.entity.Customer;
+import com.example.FoodXpress_backend.entity.CustomerRegistrationVerification;
+
 import com.example.FoodXpress_backend.repository.CustomerRepository;
+import com.example.FoodXpress_backend.repository.CustomerRegistrationVerificationRepository;
 
 import java.util.Locale;
 
@@ -22,51 +26,81 @@ import org.springframework.web.server.ResponseStatusException;
 public class CustomerService {
 
     private final CustomerRepository customerRepository;
+    private final CustomerRegistrationVerificationRepository verificationRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
     public CustomerService(
             CustomerRepository customerRepository,
+            CustomerRegistrationVerificationRepository verificationRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService) {
 
         this.customerRepository = customerRepository;
+        this.verificationRepository = verificationRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
     }
 
-    // =========================
-    // REGISTER CUSTOMER
-    // =========================
-
+    // CUSTOMER REGISTRATION - EMAIL OTP MUST BE VERIFIED
     @Transactional
     public CustomerRegisterResponse register(CustomerRegisterRequest request) {
 
         if (!request.password().equals(request.confirmPassword())) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Passwords do not match");
+                    "Passwords do not match.");
         }
 
         String email = request.email()
                 .trim()
                 .toLowerCase(Locale.ROOT);
 
+        String phone = request.phone().trim();
+        String name = request.name().trim();
+
         if (customerRepository.existsByEmailIgnoreCase(email)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Email is already registered");
+                    "Email is already registered.");
+        }
+
+        CustomerRegistrationVerification verification =
+                verificationRepository.findByEmailIgnoreCase(email)
+                        .orElseThrow(() -> new ResponseStatusException(
+                                HttpStatus.BAD_REQUEST,
+                                "Please verify your email OTP before registering."));
+
+        if (!verification.isEmailVerified()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Please verify your email OTP before creating your account.");
+        }
+
+        if (!verification.getPhone().equals(phone)
+                || !verification.getName().equals(name)
+                || !passwordEncoder.matches(
+                        request.password(),
+                        verification.getPasswordHash())) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Registration details do not match the verified details. Please request a new OTP.");
         }
 
         Customer customer = new Customer(
-                request.name().trim(),
+                name,
                 email,
-                request.phone().trim(),
-                passwordEncoder.encode(request.password()));
+                phone,
+                verification.getPasswordHash());
 
         customer.setActive(true);
+        customer.setDeleted(false);
 
         Customer saved = customerRepository.save(customer);
+
+        // Remove temporary registration details after successful registration.
+        verificationRepository.delete(verification);
 
         String token = jwtService.generateToken(
                 saved.getId(),
@@ -81,10 +115,7 @@ public class CustomerService {
                 token);
     }
 
-    // =========================
     // CUSTOMER LOGIN
-    // =========================
-
     @Transactional(readOnly = true)
     public CustomerLoginResponse login(CustomerLoginRequest request) {
 
@@ -107,7 +138,12 @@ public class CustomerService {
                     "Invalid email or password");
         }
 
-        // Block inactive customers from logging in.
+        if (customer.isDeleted()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "This customer account has been deleted and cannot be used.");
+        }
+
         if (!customer.isActive()) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
@@ -127,10 +163,7 @@ public class CustomerService {
                 token);
     }
 
-    // =========================
     // GET CUSTOMER PROFILE
-    // =========================
-
     @Transactional(readOnly = true)
     public CustomerProfileResponse getProfile(Long customerId) {
 
@@ -143,10 +176,7 @@ public class CustomerService {
                 customer.getPhone());
     }
 
-    // =========================
     // UPDATE CUSTOMER PROFILE
-    // =========================
-
     @Transactional
     public CustomerProfileResponse updateProfile(
             Long customerId,
@@ -166,16 +196,40 @@ public class CustomerService {
                 saved.getPhone());
     }
 
-    // =========================
-    // GET ACTIVE CUSTOMER
-    // =========================
+    // SOFT DELETE CUSTOMER ACCOUNT
+    @Transactional
+    public void deleteAccount(Long customerId) {
 
+        Customer customer = customerRepository.findById(customerId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Customer account not found."));
+
+        if (customer.isDeleted()) {
+            throw new ResponseStatusException(
+                    HttpStatus.GONE,
+                    "This customer account has already been deleted.");
+        }
+
+        customer.setDeleted(true);
+        customer.setActive(false);
+
+        customerRepository.save(customer);
+    }
+
+    // GET ACTIVE CUSTOMER
     private Customer getActiveCustomer(Long customerId) {
 
         Customer customer = customerRepository.findById(customerId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Customer profile not found."));
+
+        if (customer.isDeleted()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "This customer account has been deleted.");
+        }
 
         if (!customer.isActive()) {
             throw new ResponseStatusException(

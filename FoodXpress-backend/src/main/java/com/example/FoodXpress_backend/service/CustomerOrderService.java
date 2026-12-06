@@ -14,6 +14,7 @@ import com.example.FoodXpress_backend.entity.Customer;
 import com.example.FoodXpress_backend.entity.CustomerAddress;
 import com.example.FoodXpress_backend.entity.CustomerOrder;
 import com.example.FoodXpress_backend.entity.OrderItem;
+import com.example.FoodXpress_backend.entity.Restaurant;
 
 import com.example.FoodXpress_backend.repository.CartItemRepository;
 import com.example.FoodXpress_backend.repository.CustomerAddressRepository;
@@ -29,8 +30,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @Service
 public class CustomerOrderService {
@@ -88,6 +92,186 @@ public class CustomerOrderService {
         synchronizeRefundStatus(order);
 
         return toResponse(order);
+    }
+
+    // ============================================================
+    // GET CUSTOMER LIVE ORDER TRACKING
+    // ============================================================
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getTracking(
+            Long customerId,
+            Long orderId) {
+
+        // Only the customer who owns this order can track it.
+        CustomerOrder order =
+                findCustomerOrder(customerId, orderId);
+
+        Map<String, Object> response =
+                new LinkedHashMap<>();
+
+        response.put("orderId", order.getId());
+        response.put("status", order.getStatus());
+
+        // --------------------------------------------------------
+        // CUSTOMER DELIVERY DESTINATION
+        // Coordinates are saved when the order is placed.
+        // --------------------------------------------------------
+
+        Map<String, Object> destination =
+                new LinkedHashMap<>();
+
+        destination.put(
+                "latitude",
+                order.getDeliveryLatitude()
+        );
+
+        destination.put(
+                "longitude",
+                order.getDeliveryLongitude()
+        );
+
+        destination.put(
+                "formattedAddress",
+                order.getDeliveryFormattedAddress()
+        );
+
+        destination.put(
+                "addressLine",
+                order.getAddressLine()
+        );
+
+        destination.put(
+                "city",
+                order.getCity()
+        );
+
+        destination.put(
+                "state",
+                order.getState()
+        );
+
+        destination.put(
+                "pincode",
+                order.getPincode()
+        );
+
+        destination.put(
+                "recipientName",
+                order.getRecipientName()
+        );
+
+        response.put("destination", destination);
+
+        // --------------------------------------------------------
+        // DELIVERY PARTNER'S ACTUAL GPS LOCATION
+        // Only show GPS when the order is ON_THE_WAY.
+        // No simulated coordinates are used.
+        // --------------------------------------------------------
+
+        Map<String, Object> partnerLocation = null;
+
+        boolean isOnTheWay =
+                "ON_THE_WAY".equalsIgnoreCase(
+                        order.getStatus()
+                );
+
+        if (isOnTheWay
+                && order.getLastPartnerLatitude() != null
+                && order.getLastPartnerLongitude() != null) {
+
+            partnerLocation =
+                    new LinkedHashMap<>();
+
+            partnerLocation.put(
+                    "latitude",
+                    order.getLastPartnerLatitude()
+            );
+
+            partnerLocation.put(
+                    "longitude",
+                    order.getLastPartnerLongitude()
+            );
+
+            partnerLocation.put(
+                    "locationUpdatedAt",
+                    order.getLocationUpdatedAt()
+            );
+        }
+
+        response.put(
+                "partnerLocation",
+                partnerLocation
+        );
+
+        // --------------------------------------------------------
+        // RESTAURANT PICKUP POINTS
+        // Supports orders containing multiple restaurants.
+        // Each restaurant is returned only once.
+        // --------------------------------------------------------
+
+        Map<Long, Map<String, Object>> uniquePickupPoints =
+                new LinkedHashMap<>();
+
+        if (order.getItems() != null) {
+
+            for (OrderItem item : order.getItems()) {
+
+                if (item == null
+                        || item.getRestaurant() == null) {
+
+                    continue;
+                }
+
+                Restaurant restaurant =
+                        item.getRestaurant();
+
+                if (restaurant.getId() == null) {
+                    continue;
+                }
+
+                if (!uniquePickupPoints.containsKey(
+                        restaurant.getId())) {
+
+                    Map<String, Object> pickup =
+                            new LinkedHashMap<>();
+
+                    pickup.put(
+                            "restaurantId",
+                            restaurant.getId()
+                    );
+
+                    pickup.put(
+                            "name",
+                            restaurant.getName()
+                    );
+
+                    pickup.put(
+                            "latitude",
+                            restaurant.getLatitude()
+                    );
+
+                    pickup.put(
+                            "longitude",
+                            restaurant.getLongitude()
+                    );
+
+                    uniquePickupPoints.put(
+                            restaurant.getId(),
+                            pickup
+                    );
+                }
+            }
+        }
+
+        response.put(
+                "pickupPoints",
+                new ArrayList<>(
+                        uniquePickupPoints.values()
+                )
+        );
+
+        return response;
     }
 
     // ============================================================
@@ -215,6 +399,10 @@ public class CustomerOrderService {
                         paymentMethod
                 );
 
+        // --------------------------------------------------------
+        // SAVE DELIVERY ADDRESS SNAPSHOT
+        // --------------------------------------------------------
+
         order.setAddressLabel(address.getLabel());
         order.setRecipientName(address.getRecipientName());
         order.setDeliveryPhone(address.getPhone());
@@ -223,15 +411,27 @@ public class CustomerOrderService {
         order.setState(address.getState());
         order.setPincode(address.getPincode());
 
+        // Save the customer's original GPS destination.
+        // Later address edits will not change this order.
+
+        order.setDeliveryLatitude(address.getLatitude());
+        order.setDeliveryLongitude(address.getLongitude());
+
+        order.setDeliveryFormattedAddress(
+                address.getFormattedAddress()
+        );
+
+        // --------------------------------------------------------
+        // ADD ORDER ITEMS
+        // --------------------------------------------------------
+
         for (CartItem cartItem : cartItems) {
 
             OrderItem orderItem =
                     new OrderItem(
-                            cartItem.getFoodItem().getName(),
-                            cartItem.getFoodItem().getRestaurant(),
+                            cartItem.getFoodItem(),
                             cartItem.getFoodItem().getPrice(),
-                            cartItem.getQuantity(),
-                            cartItem.getFoodItem().getImageUrl()
+                            cartItem.getQuantity()
                     );
 
             order.addItem(orderItem);
@@ -240,11 +440,9 @@ public class CustomerOrderService {
         CustomerOrder savedOrder =
                 orderRepository.save(order);
 
-        // COD order is placed successfully,
-        // so record coupon usage now.
-        //
-        // Razorpay coupon usage is recorded only
-        // after payment verification.
+        // COD coupon usage is recorded after successful placement.
+        // Razorpay coupon usage is recorded after payment verification.
+
         if ("COD".equals(paymentMethod)
                 && couponCode != null) {
 
@@ -344,8 +542,6 @@ public class CustomerOrderService {
             );
         }
 
-        // Already paid:
-        // return the existing order without counting twice.
         if ("PAID".equalsIgnoreCase(order.getStatus())
                 || "PAID".equalsIgnoreCase(
                         order.getPaymentStatus())) {
@@ -380,7 +576,6 @@ public class CustomerOrderService {
             );
         }
 
-        // Verify payment with Razorpay first.
         razorpayPaymentService.verifyPayment(
                 order,
                 request
@@ -400,8 +595,6 @@ public class CustomerOrderService {
         CustomerOrder savedOrder =
                 orderRepository.save(order);
 
-        // Count coupon usage only after
-        // successful Razorpay verification.
         if (savedOrder.getCouponCode() != null
                 && !savedOrder.getCouponCode().isBlank()) {
 
@@ -426,25 +619,21 @@ public class CustomerOrderService {
         CustomerOrder order =
                 findCustomerOrder(customerId, orderId);
 
-        // If cancellation and refund are already recorded,
-        // return them.
         if ("CANCELLED".equalsIgnoreCase(
                 order.getStatus())
                 && order.getRefundId() != null
                 && !order.getRefundId().isBlank()) {
 
-            // Synchronize the latest refund status before
-            // returning the order.
             synchronizeRefundStatus(order);
 
             return toResponse(order);
         }
 
-        // Orders that have progressed too far
-        // cannot be cancelled.
         if ("PREPARING".equalsIgnoreCase(
                 order.getStatus())
                 || "OUT_FOR_DELIVERY".equalsIgnoreCase(
+                        order.getStatus())
+                || "ON_THE_WAY".equalsIgnoreCase(
                         order.getStatus())
                 || "DELIVERED".equalsIgnoreCase(
                         order.getStatus())) {
@@ -455,9 +644,7 @@ public class CustomerOrderService {
             );
         }
 
-        // ========================================================
         // COD CANCELLATION
-        // ========================================================
 
         if ("COD".equalsIgnoreCase(
                 order.getPaymentMethod())) {
@@ -477,9 +664,7 @@ public class CustomerOrderService {
             );
         }
 
-        // ========================================================
         // PAYMENT METHOD CHECK
-        // ========================================================
 
         if (!"RAZORPAY".equalsIgnoreCase(
                 order.getPaymentMethod())) {
@@ -490,17 +675,12 @@ public class CustomerOrderService {
             );
         }
 
-        // An order is considered paid if:
-        // 1. payment status says PAID, OR
-        // 2. a Razorpay payment ID exists.
         boolean paid =
                 "PAID".equalsIgnoreCase(
                         order.getPaymentStatus())
                         || order.getRazorpayPaymentId() != null;
 
-        // ========================================================
         // UNPAID RAZORPAY ORDER
-        // ========================================================
 
         if (!paid) {
 
@@ -519,9 +699,7 @@ public class CustomerOrderService {
             );
         }
 
-        // ========================================================
         // PAYMENT ID REQUIRED
-        // ========================================================
 
         if (order.getRazorpayPaymentId() == null
                 || order.getRazorpayPaymentId().isBlank()) {
@@ -532,13 +710,10 @@ public class CustomerOrderService {
             );
         }
 
-        // ========================================================
         // REFUND PROCESS
-        // ========================================================
 
         try {
 
-            // First check Razorpay for an existing refund.
             List<Refund> existingRefunds =
                     razorpayPaymentService
                             .fetchExistingRefunds(order);
@@ -593,8 +768,6 @@ public class CustomerOrderService {
                 );
             }
 
-            // No refund exists yet.
-            // Create a new full refund.
             Refund refund =
                     razorpayPaymentService
                             .refundPayment(order);
@@ -654,29 +827,24 @@ public class CustomerOrderService {
             return null;
         }
 
-        // Only Razorpay orders can have refunds.
         if (!"RAZORPAY".equalsIgnoreCase(
                 order.getPaymentMethod())) {
 
             return order;
         }
 
-        // Only cancelled orders should have refunds.
         if (!"CANCELLED".equalsIgnoreCase(
                 order.getStatus())) {
 
             return order;
         }
 
-        // We need the Razorpay payment ID.
         if (order.getRazorpayPaymentId() == null
                 || order.getRazorpayPaymentId().isBlank()) {
 
             return order;
         }
 
-        // No refund ID means there is nothing
-        // to synchronize yet.
         if (order.getRefundId() == null
                 || order.getRefundId().isBlank()) {
 
@@ -713,8 +881,6 @@ public class CustomerOrderService {
                 return order;
             }
 
-            // Update the database with the latest
-            // Razorpay refund status.
             saveRefundDetails(
                     order,
                     refundId,
@@ -728,10 +894,6 @@ public class CustomerOrderService {
 
         } catch (RazorpayException exception) {
 
-            // Do not break the customer's Orders page
-            // if Razorpay is temporarily unavailable.
-            //
-            // The next request can try synchronization again.
             return order;
         }
     }
@@ -774,8 +936,7 @@ public class CustomerOrderService {
             String reason) {
 
         String normalizedStatus =
-                refundStatus
-                        .toUpperCase(Locale.ROOT);
+                refundStatus.toUpperCase(Locale.ROOT);
 
         order.setRefundId(refundId);
 
@@ -793,20 +954,13 @@ public class CustomerOrderService {
 
         order.setStatus("CANCELLED");
 
-        // Razorpay refund states:
-        //
-        // PROCESSED -> refund completed
-        // FAILED    -> refund failed
-        // CREATED/PENDING/OTHER -> refund pending
-        if ("PROCESSED".equals(
-                normalizedStatus)) {
+        if ("PROCESSED".equals(normalizedStatus)) {
 
             order.setPaymentStatus(
                     "REFUNDED"
             );
 
-        } else if ("FAILED".equals(
-                normalizedStatus)) {
+        } else if ("FAILED".equals(normalizedStatus)) {
 
             order.setPaymentStatus(
                     "REFUND_FAILED"
@@ -861,7 +1015,10 @@ public class CustomerOrderService {
                 order.getRefundId(),
                 order.getRefundStatus(),
                 order.getRefundDate(),
-                order.getCancellationReason()
+                order.getCancellationReason(),
+                order.getDeliveryLatitude(),
+                order.getDeliveryLongitude(),
+                order.getDeliveryFormattedAddress()
         );
     }
 

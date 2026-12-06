@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -13,6 +14,7 @@ function DeliveryPartnerLogin() {
     password: "",
   });
 
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -23,10 +25,20 @@ function DeliveryPartnerLogin() {
       ...previous,
       [name]: value,
     }));
+
+    setError("");
+  };
+
+  const clearPartnerSession = () => {
+    localStorage.removeItem("deliveryPartnerToken");
+    localStorage.removeItem("deliveryPartnerId");
+    localStorage.removeItem("deliveryPartnerName");
+    localStorage.removeItem("deliveryPartnerEmail");
   };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+
     setError("");
     setLoading(true);
 
@@ -44,33 +56,73 @@ function DeliveryPartnerLogin() {
 
       const data = await response.json().catch(() => ({}));
 
+      const applicationStatus = String(
+        data.status ||
+          data.applicationStatus ||
+          data.approvalStatus ||
+          ""
+      ).toUpperCase();
+
+      const serverMessage = String(data.message || "");
+      const normalizedMessage = serverMessage.toLowerCase();
+
+      // REJECTED APPLICATION
+      if (
+        applicationStatus === "REJECTED" ||
+        normalizedMessage.includes("application has been rejected") ||
+        normalizedMessage.includes("application is rejected") ||
+        normalizedMessage.includes("admin has rejected")
+      ) {
+        clearPartnerSession();
+
+        setError(
+          "Your application has been rejected by the admin. Please check your registered email to know the reason for rejection. The admin has sent the rejection reason to your email."
+        );
+
+        return;
+      }
+
+      // PENDING APPLICATION
+      if (
+        applicationStatus === "PENDING" ||
+        applicationStatus === "PENDING_APPROVAL"
+      ) {
+        clearPartnerSession();
+
+        setError(
+          "Your application is still pending approval. Please wait until the admin reviews your application."
+        );
+
+        return;
+      }
+
+      // OTHER LOGIN ERRORS
       if (!response.ok) {
+        clearPartnerSession();
+
         throw new Error(
-          data.message || "Login failed. Check your email and password."
+          serverMessage || "Login failed. Please check your email and password."
         );
       }
 
       if (!data.token) {
         throw new Error(
-          "Login response did not contain a token. Check the backend response."
+          serverMessage ||
+            "Login response did not contain a token. Please try again."
         );
       }
 
+      // APPROVED PARTNER LOGIN
       localStorage.setItem("deliveryPartnerToken", data.token);
-      localStorage.setItem(
-        "deliveryPartnerId",
-        String(data.id)
-      );
-      localStorage.setItem(
-        "deliveryPartnerName",
-        data.fullName || ""
-      );
+      localStorage.setItem("deliveryPartnerId", String(data.id));
+      localStorage.setItem("deliveryPartnerName", data.fullName || "");
       localStorage.setItem(
         "deliveryPartnerEmail",
         data.email || formData.email.trim().toLowerCase()
       );
 
       navigate("/delivery/dashboard");
+
     } catch (err) {
       setError(
         err.message ||
@@ -130,7 +182,7 @@ function DeliveryPartnerLogin() {
         style={{ maxWidth: "450px" }}
       >
         <h2 className="text-center fw-bold mb-2">
-          Food <span style={{ color: "#641bc2" }}>Xpress</span>
+          ♨ Food <span style={{ color: "#641bc2" }}>Xpress</span>
         </h2>
 
         <p className="text-center text-secondary mb-4">
@@ -138,8 +190,17 @@ function DeliveryPartnerLogin() {
         </p>
 
         {error && (
-          <div className="alert alert-danger" role="alert">
-            {error}
+          <div
+            className="alert alert-danger"
+            role="alert"
+            style={{
+              fontSize: "14px",
+              lineHeight: "1.6",
+              borderRadius: "10px",
+            }}
+          >
+            <strong>Login Unsuccessful</strong>
+            <div className="mt-1">{error}</div>
           </div>
         )}
 
@@ -163,28 +224,96 @@ function DeliveryPartnerLogin() {
             />
           </div>
 
-          <div className="mb-3">
+          <div className="mb-2">
             <label htmlFor="password" className="form-label">
               Password
             </label>
 
-            <input
-              id="password"
-              type="password"
-              name="password"
-              className="form-control"
-              placeholder="Enter your password"
-              value={formData.password}
-              onChange={handleChange}
-              autoComplete="current-password"
-              required
-              disabled={loading}
-            />
+            <div className="position-relative">
+              <input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                name="password"
+                className="form-control"
+                style={{ paddingRight: "42px" }}
+                placeholder="Enter your password"
+                value={formData.password}
+                onChange={handleChange}
+                autoComplete="current-password"
+                required
+                disabled={loading}
+              />
+
+              <button
+                type="button"
+                onClick={() =>
+                  setShowPassword((previous) => !previous)
+                }
+                disabled={loading}
+                aria-label={
+                  showPassword ? "Hide password" : "Show password"
+                }
+                title={
+                  showPassword ? "Hide password" : "Show password"
+                }
+                style={{
+                  position: "absolute",
+                  right: "10px",
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  border: "none",
+                  background: "transparent",
+                  color: "#641bc2",
+                  cursor: loading ? "not-allowed" : "pointer",
+                  padding: "4px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  {showPassword ? (
+                    <>
+                      <path d="M3 3l18 18" />
+                      <path d="M10.6 10.6a2 2 0 002.8 2.8" />
+                      <path d="M9.9 5.2A10.8 10.8 0 0112 5c5 0 9 7 9 7a14 14 0 01-3 3.7" />
+                      <path d="M6.2 6.2C3.6 8 2 12 2 12s4 7 10 7a9.8 9.8 0 004-.8" />
+                    </>
+                  ) : (
+                    <>
+                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z" />
+                      <circle cx="12" cy="12" r="3" />
+                    </>
+                  )}
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div className="text-end mb-3">
+            <Link
+              to="/delivery/forgot-password"
+              className="text-decoration-none fw-semibold"
+              style={{ color: "#641bc2", fontSize: "14px" }}
+            >
+              Forgot Password?
+            </Link>
           </div>
 
           <button
             type="submit"
-            className="btn w-100 mt-3 fw-semibold"
+            className="btn w-100 mt-2 fw-semibold"
             style={{
               backgroundColor: "#641bc2",
               color: "#FFFFFF",

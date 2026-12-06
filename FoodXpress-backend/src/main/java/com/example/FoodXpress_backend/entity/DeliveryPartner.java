@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.entity;
 
 import jakarta.persistence.*;
@@ -57,9 +58,9 @@ public class DeliveryPartner {
     @Column(name = "id_proof_content_type", length = 100)
     private String idProofContentType;
 
-   @Lob
-@Column(name = "id_proof_data", columnDefinition = "LONGBLOB")
-private byte[] idProofData;
+    @Lob
+    @Column(name = "id_proof_data", columnDefinition = "LONGBLOB")
+    private byte[] idProofData;
 
     // Uploaded driving licence proof
     @Column(name = "license_proof_file_name", length = 255)
@@ -67,15 +68,21 @@ private byte[] idProofData;
 
     @Column(name = "license_proof_content_type", length = 100)
     private String licenseProofContentType;
-@Lob
-@Column(name = "license_proof_data", columnDefinition = "LONGBLOB")
-private byte[] licenseProofData;
+
+    @Lob
+    @Column(name = "license_proof_data", columnDefinition = "LONGBLOB")
+    private byte[] licenseProofData;
 
     @Column(nullable = false, length = 255)
     private String password;
 
+    // Application approval status
     @Column(name = "approval_status", length = 30)
     private String approvalStatus = "PENDING_APPROVAL";
+
+    // Rejection reason provided by admin
+    @Column(name = "rejection_reason", length = 1000)
+    private String rejectionReason;
 
     // Bank details
     @Column(name = "bank_account_holder_name", length = 120)
@@ -84,16 +91,12 @@ private byte[] licenseProofData;
     @Column(name = "bank_name", length = 120)
     private String bankName;
 
-    // Store the account number encrypted, not as plain text.
+    // Store encrypted bank account number
     @Column(name = "encrypted_bank_account_number", length = 500)
     private String encryptedBankAccountNumber;
 
     @Column(name = "ifsc_code", length = 20)
     private String ifscCode;
-
-    
-
-   
 
     // UPI details
     @Column(name = "upi_id", length = 150)
@@ -252,6 +255,14 @@ private byte[] licenseProofData;
         this.approvalStatus = approvalStatus;
     }
 
+    public String getRejectionReason() {
+        return rejectionReason;
+    }
+
+    public void setRejectionReason(String rejectionReason) {
+        this.rejectionReason = rejectionReason;
+    }
+
     public String getBankAccountHolderName() {
         return bankAccountHolderName;
     }
@@ -283,8 +294,6 @@ private byte[] licenseProofData;
     public void setIfscCode(String ifscCode) {
         this.ifscCode = ifscCode;
     }
-
-   
 
     public String getUpiId() {
         return upiId;

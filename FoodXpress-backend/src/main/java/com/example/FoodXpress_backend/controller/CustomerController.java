@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.controller;
 
 import com.example.FoodXpress_backend.dto.CustomerLoginRequest;
@@ -9,9 +10,11 @@ import com.example.FoodXpress_backend.dto.CustomerProfileUpdateRequest;
 import com.example.FoodXpress_backend.dto.ForgotPasswordRequest;
 import com.example.FoodXpress_backend.dto.VerifyResetOtpRequest;
 import com.example.FoodXpress_backend.dto.ResetPasswordRequest;
+
 import com.example.FoodXpress_backend.service.CustomerService;
 import com.example.FoodXpress_backend.service.PasswordResetService;
 import com.example.FoodXpress_backend.service.GoogleAuthService;
+import com.example.FoodXpress_backend.service.CustomerRegistrationVerificationService;
 
 import jakarta.validation.Valid;
 
@@ -32,17 +35,50 @@ public class CustomerController {
     private final CustomerService customerService;
     private final PasswordResetService passwordResetService;
     private final GoogleAuthService googleAuthService;
+    private final CustomerRegistrationVerificationService registrationVerificationService;
 
     public CustomerController(
             CustomerService customerService,
             PasswordResetService passwordResetService,
-            GoogleAuthService googleAuthService) {
+            GoogleAuthService googleAuthService,
+            CustomerRegistrationVerificationService registrationVerificationService) {
 
         this.customerService = customerService;
         this.passwordResetService = passwordResetService;
         this.googleAuthService = googleAuthService;
+        this.registrationVerificationService = registrationVerificationService;
     }
 
+    // SEND REGISTRATION EMAIL OTP
+    @PostMapping("/register/send-email-otp")
+    public ResponseEntity<String> sendRegistrationEmailOtp(
+            @Valid @RequestBody CustomerRegisterRequest request) {
+
+        return ResponseEntity.ok(
+                registrationVerificationService.sendEmailOtp(request)
+        );
+    }
+
+    // VERIFY REGISTRATION EMAIL OTP
+    @PostMapping("/register/verify-email-otp")
+    public ResponseEntity<String> verifyRegistrationEmailOtp(
+            @RequestBody VerifyRegistrationEmailOtpRequest request) {
+
+        return ResponseEntity.ok(
+                registrationVerificationService.verifyEmailOtp(
+                        request.email(),
+                        request.otp()
+                )
+        );
+    }
+
+    public record VerifyRegistrationEmailOtpRequest(
+            String email,
+            String otp
+    ) {
+    }
+
+    // CUSTOMER REGISTRATION
     @PostMapping("/register")
     public ResponseEntity<CustomerRegisterResponse> register(
             @Valid @RequestBody CustomerRegisterRequest request) {
@@ -55,6 +91,7 @@ public class CustomerController {
                 .body(response);
     }
 
+    // CUSTOMER LOGIN
     @PostMapping("/login")
     public CustomerLoginResponse login(
             @Valid @RequestBody CustomerLoginRequest request) {
@@ -62,14 +99,7 @@ public class CustomerController {
         return customerService.login(request);
     }
 
-    /*
-     * Google Customer Login
-     *
-     * The React frontend sends the Google ID token.
-     * The backend verifies that token with Google,
-     * finds or creates the Food Xpress customer,
-     * and returns the normal Food Xpress JWT.
-     */
+    // GOOGLE LOGIN
     @PostMapping("/google-login")
     public CustomerLoginResponse googleLogin(
             @RequestBody GoogleLoginRequest request) {
@@ -88,48 +118,58 @@ public class CustomerController {
         );
     }
 
+    // GET CUSTOMER PROFILE
     @GetMapping("/profile")
     public CustomerProfileResponse getProfile(
             Authentication authentication) {
 
-        Long customerId =
-                getCustomerId(authentication);
+        Long customerId = getCustomerId(authentication);
 
         return customerService.getProfile(customerId);
     }
 
+    // UPDATE CUSTOMER PROFILE
     @PutMapping("/profile")
     public CustomerProfileResponse updateProfile(
             @Valid @RequestBody CustomerProfileUpdateRequest request,
             Authentication authentication) {
 
-        Long customerId =
-                getCustomerId(authentication);
+        Long customerId = getCustomerId(authentication);
 
-        return customerService.updateProfile(
-                customerId,
-                request
-        );
+        return customerService.updateProfile(customerId, request);
     }
 
+    // CUSTOMER LOGOUT
     @PostMapping("/logout")
     public ResponseEntity<Void> logout() {
         return ResponseEntity.noContent().build();
     }
 
-    // Send a password-reset OTP to the registered email.
+    // DELETE CUSTOMER ACCOUNT
+    @DeleteMapping("/account")
+    public ResponseEntity<String> deleteAccount(
+            Authentication authentication) {
+
+        Long customerId = getCustomerId(authentication);
+
+        customerService.deleteAccount(customerId);
+
+        return ResponseEntity.ok(
+                "Your Food Xpress account has been deleted successfully."
+        );
+    }
+
+    // FORGOT PASSWORD
     @PostMapping("/forgot-password")
     public ResponseEntity<String> forgotPassword(
             @Valid @RequestBody ForgotPasswordRequest request) {
 
         return ResponseEntity.ok(
-                passwordResetService.sendOtp(
-                        request.email()
-                )
+                passwordResetService.sendOtp(request.email())
         );
     }
 
-    // Verify the OTP.
+    // VERIFY FORGOT PASSWORD OTP
     @PostMapping("/verify-reset-otp")
     public ResponseEntity<String> verifyResetOtp(
             @Valid @RequestBody VerifyResetOtpRequest request) {
@@ -142,7 +182,7 @@ public class CustomerController {
         );
     }
 
-    // Reset the password after validating the OTP.
+    // RESET PASSWORD
     @PostMapping("/reset-password")
     public ResponseEntity<String> resetPassword(
             @Valid @RequestBody ResetPasswordRequest request) {
@@ -156,29 +196,21 @@ public class CustomerController {
         );
     }
 
-    private Long getCustomerId(
-            Authentication authentication) {
+    private Long getCustomerId(Authentication authentication) {
 
         if (authentication != null
                 && authentication.isAuthenticated()
-                && authentication.getPrincipal()
-                        instanceof Number number) {
+                && authentication.getPrincipal() instanceof Number number) {
 
             return number.longValue();
         }
 
-        throw new org.springframework.web.server
-                .ResponseStatusException(
-                        HttpStatus.UNAUTHORIZED,
-                        "Please log in first."
-                );
+        throw new org.springframework.web.server.ResponseStatusException(
+                HttpStatus.UNAUTHORIZED,
+                "Please log in first."
+        );
     }
 
-    /*
-     * Small request DTO for Google login.
-     */
-    public record GoogleLoginRequest(
-            String googleIdToken
-    ) {
+    public record GoogleLoginRequest(String googleIdToken) {
     }
 }

@@ -7,8 +7,8 @@ const NOMINATIM_URL =
   "https://nominatim.openstreetmap.org";
 
 const DEFAULT_LOCATION = {
-  lat: 17.385044,
-  lng: 78.486671,
+  lat: 0,
+  lng: 0,
 };
 
 function LocationPicker({

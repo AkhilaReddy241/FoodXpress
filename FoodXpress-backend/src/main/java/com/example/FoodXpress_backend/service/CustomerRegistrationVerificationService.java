@@ -1,0 +1,152 @@
+
+package com.example.FoodXpress_backend.service;
+
+import com.example.FoodXpress_backend.dto.CustomerRegisterRequest;
+import com.example.FoodXpress_backend.entity.CustomerRegistrationVerification;
+import com.example.FoodXpress_backend.repository.CustomerRegistrationVerificationRepository;
+import com.example.FoodXpress_backend.repository.CustomerRepository;
+
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.security.SecureRandom;
+import java.time.LocalDateTime;
+
+@Service
+public class CustomerRegistrationVerificationService {
+
+    private final CustomerRegistrationVerificationRepository verificationRepository;
+    private final CustomerRepository customerRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JavaMailSender mailSender;
+
+    private final SecureRandom random = new SecureRandom();
+
+    public CustomerRegistrationVerificationService(
+            CustomerRegistrationVerificationRepository verificationRepository,
+            CustomerRepository customerRepository,
+            PasswordEncoder passwordEncoder,
+            JavaMailSender mailSender) {
+
+        this.verificationRepository = verificationRepository;
+        this.customerRepository = customerRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.mailSender = mailSender;
+    }
+
+    @Transactional
+    public String sendEmailOtp(CustomerRegisterRequest request) {
+
+        if (!request.password().equals(request.confirmPassword())) {
+            throw new IllegalArgumentException("Passwords do not match.");
+        }
+
+        if (customerRepository.existsByEmailIgnoreCase(request.email())) {
+            throw new IllegalArgumentException(
+                    "An account already exists with this email."
+            );
+        }
+
+        CustomerRegistrationVerification verification =
+                verificationRepository
+                        .findByEmailIgnoreCase(request.email())
+                        .orElseGet(CustomerRegistrationVerification::new);
+
+        if (verification.getEmailOtpSentAt() != null
+                && verification.getEmailOtpSentAt()
+                .isAfter(LocalDateTime.now().minusSeconds(60))) {
+
+            throw new IllegalArgumentException(
+                    "Please wait 60 seconds before requesting another OTP."
+            );
+        }
+
+        String otp = String.format("%06d", random.nextInt(1_000_000));
+
+        verification.setName(request.name());
+        verification.setEmail(request.email());
+        verification.setPhone(request.phone());
+        verification.setPasswordHash(
+                passwordEncoder.encode(request.password())
+        );
+
+        verification.setEmailOtpHash(passwordEncoder.encode(otp));
+        verification.setEmailOtpExpiry(
+                LocalDateTime.now().plusMinutes(5)
+        );
+        verification.setEmailOtpSentAt(LocalDateTime.now());
+        verification.setEmailOtpAttempts(0);
+        verification.setEmailVerified(false);
+
+        verificationRepository.save(verification);
+
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setTo(request.email());
+        message.setSubject("Food Xpress - Email Verification OTP");
+        message.setText(
+                "Hello " + request.name() + ",\n\n"
+                + "Your Food Xpress registration OTP is: " + otp + "\n\n"
+                + "This OTP expires in 5 minutes.\n"
+                + "Do not share this OTP with anyone.\n\n"
+                + "Thank you,\nFood Xpress Team"
+        );
+
+        mailSender.send(message);
+
+        return "Email OTP sent successfully. Please check your inbox.";
+    }
+
+    @Transactional
+    public String verifyEmailOtp(String email, String otp) {
+
+        CustomerRegistrationVerification verification =
+                verificationRepository
+                        .findByEmailIgnoreCase(email)
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "Please request an email OTP first."
+                        ));
+
+        if (verification.isEmailVerified()) {
+            return "Email is already verified.";
+        }
+
+        if (verification.getEmailOtpExpiry() == null
+                || verification.getEmailOtpExpiry()
+                .isBefore(LocalDateTime.now())) {
+
+            throw new IllegalArgumentException(
+                    "OTP has expired. Please request a new OTP."
+            );
+        }
+
+        if (verification.getEmailOtpAttempts() >= 5) {
+            throw new IllegalArgumentException(
+                    "Maximum OTP attempts exceeded. Please request a new OTP."
+            );
+        }
+
+        verification.setEmailOtpAttempts(
+                verification.getEmailOtpAttempts() + 1
+        );
+
+        if (!passwordEncoder.matches(
+                otp,
+                verification.getEmailOtpHash())) {
+
+            verificationRepository.save(verification);
+
+            throw new IllegalArgumentException("Invalid OTP.");
+        }
+
+        verification.setEmailVerified(true);
+        verification.setEmailOtpHash(null);
+        verification.setEmailOtpExpiry(null);
+
+        verificationRepository.save(verification);
+
+        return "Email verified successfully.";
+    }
+}

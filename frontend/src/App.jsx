@@ -18,6 +18,10 @@ import ManageFood from "./pages/ManageFood.jsx";
 import RestaurantManageOrders from "./pages/ManageOrders.jsx";
 import RestaurantProfile from "./pages/RestaurantProfile.jsx";
 import RestaurantChat from "./pages/RestaurantChat.jsx";
+import RestaurantReviews from "./pages/RestaurantReviews";
+import RestaurantApplicationStatus from "./pages/RestaurantApplicationStatus.jsx";
+import RestaurantEarnings from "./pages/RestaurantEarnings.jsx";
+
 
 // Customer pages
 import CustomerRegister from "./pages/customer/CustomerRegister.jsx";
@@ -31,6 +35,7 @@ import CustomerProfile from "./pages/customer/CustomerProfile.jsx";
 import CustomerAddresses from "./pages/customer/CustomerAddresses.jsx";
 import CustomerHelp from "./pages/customer/CustomerHelp.jsx";
 import CustomerForgotPassword from "./pages/customer/CustomerForgotPassword.jsx";
+import CustomerFoodDetails from "./pages/customer/CustomerFoodDetails.jsx";
 
 // Admin pages
 import AdminLogin from "./pages/admin/AdminLogin.jsx";
@@ -45,6 +50,18 @@ import ManagePayments from "./pages/admin/ManagePayments.jsx";
 import AdminCodDeposits from "./pages/admin/AdminCodDeposits.jsx";
 import AdminDeliveryPartnerPayouts from "./pages/admin/AdminDeliveryPartnerPayouts.jsx";
 import ManageDeliveryPartners from "./pages/admin/ManageDeliveryPartners.jsx";
+import CustomerAnalytics from "./pages/admin/CustomerAnalytics.jsx";
+import RestaurantAnalytics from "./pages/admin/RestaurantAnalytics.jsx";
+import OrderAnalytics from "./pages/admin/OrderAnalytics.jsx";
+import PaymentAnalytics from "./pages/admin/PaymentAnalytics";
+import FoodCategoryAnalytics from "./pages/admin/FoodCategoryAnalytics";
+import CouponAnalytics from "./pages/admin/CouponAnalytics";
+import DeliveryPartnerAnalytics from "./pages/admin/DeliveryPartnerAnalytics";
+import AdminRatingReviews from "./pages/admin/AdminRatingReviews";
+import AdminReviewAnalytics from "./pages/admin/AdminReviewAnalytics";
+import ManageRestaurantPayouts from "./pages/admin/ManageRestaurantPayouts.jsx";
+import AdminCodDepositAnalytics from "./pages/admin/AdminCodDepositAnalytics.jsx";
+import RestaurantPayoutAnalytics from "./pages/admin/RestaurantPayoutAnalytics.jsx";
 
 // Delivery Partner pages
 import DeliveryPartnerRegister from "./pages/delivery/DeliveryPartnerRegister.jsx";
@@ -56,6 +73,7 @@ import DeliveryHistory from "./pages/delivery/DeliveryHistory.jsx";
 import DeliveryPartnerEarnings from "./pages/delivery/DeliveryPartnerEarnings.jsx";
 import DeliveryPartnerProfile from "./pages/delivery/DeliveryPartnerProfile.jsx";
 import DeliveryPartnerChat from "./pages/delivery/DeliverPartnerChat.jsx";
+import DeliveryPartnerForgotPassword from "./pages/delivery/DeliveryPartnerForgotPassword.jsx";
 
 // Components
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
@@ -145,6 +163,10 @@ function App() {
           path="/restaurant/login"
           element={<RestaurantLogin />}
         />
+        <Route
+  path="/restaurant/application-status"
+  element={<RestaurantApplicationStatus />}
+/>
 
         <Route
           path="/restaurant/forgot-password"
@@ -179,6 +201,16 @@ function App() {
             </ProtectedRoute>
           }
         />
+
+        <Route
+  path="/restaurant/reviews"
+  element={<RestaurantReviews />}
+/>
+
+<Route
+  path="/restaurant/earnings"
+  element={<RestaurantEarnings />}
+/>
 
         {/* ============================= */}
         {/* DELIVERY PARTNER ROUTES */}
@@ -229,6 +261,12 @@ function App() {
           path="/delivery/chat"
           element={<DeliveryPartnerChat />}
         />
+
+
+        <Route
+  path="/delivery/forgot-password"
+  element={<DeliveryPartnerForgotPassword />}
+/>
 
         {/* ============================= */}
         {/* CUSTOMER ROUTES */}
@@ -320,6 +358,15 @@ function App() {
             </ProtectedRoute>
           }
         />
+        {/* Customer Food Item Details */}
+<Route
+  path="/customer/food/:restaurantId/:foodItemId"
+  element={
+    <ProtectedRoute>
+      <CustomerFoodDetails />
+    </ProtectedRoute>
+  }
+/>
 
         {/* ============================= */}
         {/* ADMIN ROUTES */}
@@ -424,6 +471,94 @@ function App() {
             </AdminProtectedRoute>
           }
         />
+
+        <Route
+  path="/admin/customers/analytics"
+  element={
+    <AdminProtectedRoute>
+      <CustomerAnalytics />
+    </AdminProtectedRoute>
+  }
+/>
+
+<Route
+  path="/admin/restaurants/analytics"
+  element={
+    <AdminProtectedRoute>
+      <RestaurantAnalytics />
+    </AdminProtectedRoute>
+  }
+/>
+
+<Route
+  path="/admin/orders/analytics"
+  element={
+    <AdminProtectedRoute>
+      <OrderAnalytics />
+    </AdminProtectedRoute>
+  }
+/>
+
+<Route
+  path="/admin/food-categories/analytics"
+  element={<FoodCategoryAnalytics />}
+/>
+
+<Route
+  path="/admin/payments/analytics"
+  element={<PaymentAnalytics />}
+/>
+
+<Route
+  path="/admin/coupons/analytics"
+  element={<CouponAnalytics />}
+/>
+
+<Route
+  path="/admin/delivery-partners/analytics"
+  element={<DeliveryPartnerAnalytics />}
+/>
+
+<Route
+  path="/admin/reviews"
+  element={<AdminRatingReviews />}
+/>
+
+
+<Route
+  path="/admin/reviews/analytics"
+  element={<AdminReviewAnalytics />}
+
+/>
+
+<Route
+  path="/admin/cod-deposit-analytics"
+  element={
+    <AdminProtectedRoute>
+      <AdminCodDepositAnalytics />
+    </AdminProtectedRoute>
+  }
+/>
+
+<Route
+  path="/admin/restaurant-payouts"
+  element={
+    <AdminProtectedRoute>
+      <ManageRestaurantPayouts />
+    </AdminProtectedRoute>
+  }
+/>
+
+<Route
+  path="/admin/restaurant-payout-analytics"
+  element={
+    <AdminProtectedRoute>
+      <RestaurantPayoutAnalytics />
+    </AdminProtectedRoute>
+  }
+/>
+
+
 
         {/* ============================= */}
         {/* UNKNOWN ROUTES */}

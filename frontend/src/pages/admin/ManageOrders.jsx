@@ -576,6 +576,14 @@ function ManageOrders() {
     >
       {loading ? "Refreshing..." : "Refresh"}
     </button>
+    <button
+  type="button"
+  className="btn text-white"
+  style={{ background: "#641bc2" }}
+  onClick={() => navigate("/admin/orders/analytics")}
+>
+  📊 View Analytics
+</button>
   </div>
 </div>
 

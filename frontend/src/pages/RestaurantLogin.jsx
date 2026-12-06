@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -13,6 +14,7 @@ function RestaurantLogin() {
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const navigate = useNavigate();
 
@@ -56,14 +58,43 @@ function RestaurantLogin() {
         );
       }
 
-      // Store the restaurant owner's JWT and basic profile information.
+      if (data.id == null) {
+        throw new Error(
+          "Restaurant Owner ID was not returned by the backend."
+        );
+      }
+
+      if (data.restaurantId == null) {
+        throw new Error(
+          "Restaurant ID was not returned by the backend. Please check RestaurantOwnerService.java."
+        );
+      }
+
+      // Store restaurant owner's JWT.
       localStorage.setItem("restaurantOwnerToken", data.token);
-      localStorage.setItem("restaurantOwnerId", String(data.id));
+
+      // Store Owner ID separately.
+      localStorage.setItem(
+        "restaurantOwnerId",
+        String(data.id)
+      );
+
+      // Store actual Restaurant ID separately.
+      localStorage.setItem(
+        "restaurantId",
+        String(data.restaurantId)
+      );
+
+      // Store restaurant owner information.
       localStorage.setItem(
         "restaurantOwnerName",
         data.restaurantName || ""
       );
-      localStorage.setItem("restaurantOwnerEmail", data.email || "");
+
+      localStorage.setItem(
+        "restaurantOwnerEmail",
+        data.email || ""
+      );
 
       navigate("/restaurant/dashboard");
     } catch (err) {
@@ -92,6 +123,37 @@ function RestaurantLogin() {
         .restaurant-login-responsive input {
           width: 100%;
           min-width: 0;
+        }
+
+        .restaurant-login-responsive .password-input-wrapper {
+          position: relative;
+          width: 100%;
+        }
+
+        .restaurant-login-responsive .password-input-wrapper input {
+          padding-right: 48px;
+        }
+
+        .restaurant-login-responsive .password-toggle {
+          position: absolute;
+          top: 50%;
+          right: 12px;
+          transform: translateY(-50%);
+          border: none;
+          background: transparent;
+          color: #641bc2;
+          cursor: pointer;
+          padding: 4px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 20px;
+        }
+
+        .restaurant-login-responsive .password-toggle:focus {
+          outline: 2px solid #641bc2;
+          outline-offset: 2px;
+          border-radius: 4px;
         }
 
         @media (max-width: 575.98px) {
@@ -170,17 +232,69 @@ function RestaurantLogin() {
               Password
             </label>
 
-            <input
-              id="password"
-              type="password"
-              name="password"
-              className="form-control"
-              placeholder="Enter your password"
-              value={formData.password}
-              onChange={handleChange}
-              autoComplete="current-password"
-              required
-            />
+            <div className="password-input-wrapper">
+              <input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                name="password"
+                className="form-control"
+                placeholder="Enter your password"
+                value={formData.password}
+                onChange={handleChange}
+                autoComplete="current-password"
+                required
+              />
+
+              <button
+                type="button"
+                className="password-toggle"
+                onClick={() =>
+                  setShowPassword((previous) => !previous)
+                }
+                aria-label={
+                  showPassword ? "Hide password" : "Show password"
+                }
+                title={
+                  showPassword ? "Hide password" : "Show password"
+                }
+              >
+                {showPassword ? (
+                  // Eye with a slash: password is visible.
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M3 3l18 18" />
+                    <path d="M10.58 10.58a2 2 0 0 0 2.83 2.83" />
+                    <path d="M9.88 5.09A10.8 10.8 0 0 1 12 4.9c5 0 9 5.1 9 7.1a9.8 9.8 0 0 1-2.1 3.1" />
+                    <path d="M6.61 6.61C4.2 8.1 3 10.4 3 12c0 2 4 7.1 9 7.1a10.8 10.8 0 0 0 4.1-.8" />
+                  </svg>
+                ) : (
+                  // Normal eye: password is hidden.
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                )}
+              </button>
+            </div>
 
             <div className="text-end mt-2">
               <Link

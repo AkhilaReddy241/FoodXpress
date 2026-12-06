@@ -147,11 +147,35 @@ function DeliveryPartnerOrders() {
     });
   };
 
+  // FORMAT RESTAURANT PICKUP ADDRESS
+  const getRestaurantPickupAddress = (item) => {
+    return [
+      item.restaurantPickupAddress,
+      item.restaurantPickupCity,
+      item.restaurantPickupState,
+      item.restaurantPickupPincode,
+    ]
+      .filter((value) => value && String(value).trim())
+      .join(", ");
+  };
+
+  // FORMAT CUSTOMER DELIVERY ADDRESS
+  const getCustomerDeliveryAddress = (order) => {
+    return [
+      order.addressLine,
+      order.city,
+      order.state,
+      order.pincode,
+    ]
+      .filter((value) => value && String(value).trim())
+      .join(", ");
+  };
+
   return (
     <div style={styles.page}>
       <nav style={styles.navbar}>
         <Link to="/delivery/dashboard" style={styles.brand}>
-          ♨️  Food Xpress
+          ♨️ Food Xpress
         </Link>
 
         <div style={styles.navLinks}>
@@ -252,70 +276,97 @@ function DeliveryPartnerOrders() {
                     {formatDate(order.orderDate)}
                   </p>
 
-                  <div style={styles.section}>
-                    <h4 style={styles.sectionTitle}>
-                      Customer Details
+                  {/* CUSTOMER DELIVERY DETAILS */}
+                  <div style={styles.deliverySection}>
+                    <h4 style={styles.deliveryTitle}>
+                      <span>📍</span> DELIVER TO - CUSTOMER
                     </h4>
 
-                    <p>
+                    <p style={styles.detailText}>
                       <strong>Name:</strong>{" "}
                       {order.recipientName || "N/A"}
                     </p>
 
-                    <p>
+                    <p style={styles.detailText}>
                       <strong>Phone:</strong>{" "}
                       {order.deliveryPhone || "N/A"}
                     </p>
 
-                    <p>
-                      <strong>Address:</strong>{" "}
-                      {[
-                        order.addressLine,
-                        order.city,
-                        order.state,
-                        order.pincode,
-                      ]
-                        .filter(Boolean)
-                        .join(", ") || "Address unavailable"}
+                    <p style={styles.detailText}>
+                      <strong>Delivery Address:</strong>
+                      <br />
+                      {getCustomerDeliveryAddress(order) ||
+                        "Customer address unavailable"}
                     </p>
                   </div>
 
+                  {/* FOOD ITEMS AND INDIVIDUAL RESTAURANT PICKUP ADDRESSES */}
                   <div style={styles.section}>
                     <h4 style={styles.sectionTitle}>
-                      Food Items
+                      🍽️ Food Items & Restaurant Pickup
                     </h4>
 
-                    {(order.items || []).map((item, index) => (
-                      <div style={styles.foodItem} key={index}>
-                        {item.imageUrl ? (
-                          <img
-                            src={
-                              item.imageUrl.startsWith("http")
-                                ? item.imageUrl
-                                : `${API_BASE_URL}${item.imageUrl}`
-                            }
-                            alt={item.foodName}
-                            style={styles.foodImage}
-                          />
-                        ) : (
-                          <div style={styles.foodPlaceholder}>
-                            🍽️
+                    {(order.items || []).map((item, index) => {
+                      const pickupAddress =
+                        getRestaurantPickupAddress(item);
+
+                      return (
+                        <div
+                          style={styles.foodItem}
+                          key={`${order.orderId}-${index}`}
+                        >
+                          {item.imageUrl ? (
+                            <img
+                              src={
+                                item.imageUrl.startsWith("http")
+                                  ? item.imageUrl
+                                  : `${API_BASE_URL}${item.imageUrl}`
+                              }
+                              alt={item.foodName || "Food"}
+                              style={styles.foodImage}
+                            />
+                          ) : (
+                            <div style={styles.foodPlaceholder}>
+                              🍽️
+                            </div>
+                          )}
+
+                          <div style={styles.foodInfo}>
+                            <strong style={styles.foodName}>
+                              {item.foodName || "Food item"}
+                            </strong>
+
+                            <span>
+                              Restaurant:{" "}
+                              {item.restaurantName || "N/A"}
+                            </span>
+
+                            <span>
+                              Quantity: {item.quantity || 0}
+                            </span>
+
+                            {/* RESTAURANT PICKUP ADDRESS */}
+                            <div style={styles.pickupBox}>
+                              <strong style={styles.pickupTitle}>
+                                🏪 PICKUP FROM RESTAURANT
+                              </strong>
+
+                              <span style={styles.pickupAddress}>
+                                {pickupAddress ||
+                                  "Restaurant pickup address unavailable. Please contact the restaurant/admin."}
+                              </span>
+                            </div>
                           </div>
-                        )}
 
-                        <div style={styles.foodInfo}>
-                          <strong>{item.foodName}</strong>
-                          <span>{item.restaurantName}</span>
-                          <span>Quantity: {item.quantity}</span>
+                          <strong style={styles.itemSubtotal}>
+                            ₹{Number(item.subtotal || 0).toFixed(2)}
+                          </strong>
                         </div>
-
-                        <strong>
-                          ₹{Number(item.subtotal || 0).toFixed(2)}
-                        </strong>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
+                  {/* ORDER TOTAL AND PAYMENT */}
                   <div style={styles.cardFooter}>
                     <div>
                       <span style={styles.totalLabel}>
@@ -328,6 +379,7 @@ function DeliveryPartnerOrders() {
                     </div>
 
                     <span style={styles.payment}>
+                      {order.paymentMethod || "N/A"} -{" "}
                       {order.paymentStatus || "N/A"}
                     </span>
                   </div>
@@ -507,6 +559,7 @@ const styles = {
     borderRadius: "14px",
     padding: "22px",
     boxShadow: "0 4px 16px rgba(40, 15, 75, 0.07)",
+    minWidth: 0,
   },
   cardHeader: {
     display: "flex",
@@ -536,6 +589,26 @@ const styles = {
     borderBottom: "1px solid #eee",
     paddingBottom: "15px",
   },
+  deliverySection: {
+    marginTop: "18px",
+    padding: "15px",
+    background: "#f4efff",
+    border: "1px solid #e3d5ff",
+    borderRadius: "10px",
+  },
+  deliveryTitle: {
+    color: "#351078",
+    fontSize: "13px",
+    margin: "0 0 12px",
+    letterSpacing: "0.3px",
+  },
+  detailText: {
+    color: "#444",
+    fontSize: "13px",
+    lineHeight: "1.6",
+    margin: "7px 0",
+    overflowWrap: "anywhere",
+  },
   section: {
     marginTop: "18px",
   },
@@ -545,16 +618,18 @@ const styles = {
   },
   foodItem: {
     display: "flex",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: "10px",
-    padding: "10px 0",
+    padding: "12px 0",
     borderBottom: "1px solid #eee",
+    minWidth: 0,
   },
   foodImage: {
     width: "55px",
     height: "55px",
     objectFit: "cover",
     borderRadius: "8px",
+    flexShrink: 0,
   },
   foodPlaceholder: {
     width: "55px",
@@ -564,18 +639,53 @@ const styles = {
     display: "grid",
     placeItems: "center",
     fontSize: "25px",
+    flexShrink: 0,
   },
   foodInfo: {
     display: "flex",
     flexDirection: "column",
-    gap: "4px",
+    gap: "5px",
     flex: 1,
+    minWidth: 0,
     fontSize: "13px",
+    color: "#555",
+    overflowWrap: "anywhere",
+  },
+  foodName: {
+    color: "#29134a",
+    fontSize: "14px",
+  },
+  pickupBox: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+    background: "#fff8e8",
+    border: "1px solid #f3d89a",
+    borderRadius: "8px",
+    padding: "9px",
+    marginTop: "5px",
+  },
+  pickupTitle: {
+    color: "#805500",
+    fontSize: "11px",
+  },
+  pickupAddress: {
+    color: "#654b1d",
+    fontSize: "12px",
+    lineHeight: "1.5",
+    overflowWrap: "anywhere",
+  },
+  itemSubtotal: {
+    color: "#351078",
+    fontSize: "12px",
+    whiteSpace: "nowrap",
   },
   cardFooter: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
+    flexWrap: "wrap",
+    gap: "10px",
     marginTop: "20px",
     paddingTop: "15px",
     borderTop: "1px solid #eee",

@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.dto;
 
 import java.time.LocalDateTime;
@@ -8,11 +9,13 @@ public record RestaurantOwnerOrderDetailsResponse(
         LocalDateTime orderDate,
         String status,
 
+        // Customer details
         Long customerId,
         String customerName,
         String customerEmail,
         String customerPhone,
 
+        // Delivery address
         String addressLabel,
         String recipientName,
         String deliveryPhone,
@@ -21,20 +24,23 @@ public record RestaurantOwnerOrderDetailsResponse(
         String state,
         String pincode,
 
+        // Payment and pricing
         String couponCode,
         double subtotal,
         double discountAmount,
         double totalAmount,
-
         String paymentMethod,
         String paymentStatus,
 
-        // Delivery Partner Details
+        // Assigned delivery partner
         Long deliveryPartnerId,
         String deliveryPartnerName,
+        String deliveryPartnerEmail,
         String deliveryPartnerPhone,
         String deliveryPartnerVehicleType,
+        String deliveryPartnerVehicleNumber,
 
+        // Food items belonging to this restaurant
         List<OrderItemResponse> items
 ) {
 }

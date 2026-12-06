@@ -44,6 +44,93 @@ public class ChatService {
     }
 
     // =========================================================
+    // ORDER STATUS HELPERS
+    // =========================================================
+
+    private String normalizeStatus(String status) {
+
+        if (status == null) {
+            return "";
+        }
+
+        return status.trim()
+                .toUpperCase()
+                .replaceAll("[^A-Z0-9]+", "_");
+    }
+
+    // Closed order statuses: restaurant and delivery chats
+    // become read-only after these statuses.
+    private boolean isClosedOrder(CustomerOrder order) {
+
+        if (order == null) {
+            return true;
+        }
+
+        String status = normalizeStatus(order.getStatus());
+
+        return Set.of(
+                "DELIVERED",
+                "COMPLETED",
+                "CANCELLED",
+                "CANCELED",
+                "REJECTED",
+                "REFUNDED"
+        ).contains(status);
+    }
+
+    // Delivery chat is available only during active delivery.
+    private boolean isActiveDeliveryOrder(CustomerOrder order) {
+
+        if (order == null || order.getStatus() == null) {
+            return false;
+        }
+
+        String status = normalizeStatus(order.getStatus());
+
+        return Set.of(
+                "OUT_FOR_DELIVERY",
+                "PICKED_UP",
+                "ON_THE_WAY"
+        ).contains(status);
+    }
+
+    private void validateRestaurantChatWritable(CustomerOrder order) {
+
+        if (order == null) {
+            throw new IllegalArgumentException("Order not found.");
+        }
+
+        if (isClosedOrder(order)) {
+            throw new IllegalArgumentException(
+                    "This restaurant conversation is now read-only. " +
+                    "You can still view your previous messages."
+            );
+        }
+    }
+
+    private void validateDeliveryChatWritable(CustomerOrder order) {
+
+        if (order == null) {
+            throw new IllegalArgumentException("Order not found.");
+        }
+
+        if (isClosedOrder(order)) {
+            throw new IllegalArgumentException(
+                    "This delivery conversation is now read-only. " +
+                    "The order has been completed. " +
+                    "You can still view your previous messages."
+            );
+        }
+
+        if (!isActiveDeliveryOrder(order)) {
+            throw new IllegalArgumentException(
+                    "Delivery chat is available only while the order " +
+                    "is out for delivery."
+            );
+        }
+    }
+
+    // =========================================================
     // SEND MESSAGE
     // =========================================================
 
@@ -103,21 +190,21 @@ public class ChatService {
 
         Long senderId = websocketPrincipal.getUserId();
 
-        String senderRole =
-                normalizeRole(websocketPrincipal.getRole());
+        String senderRole = normalizeRole(
+                websocketPrincipal.getRole()
+        );
 
         ChatConversation conversation;
 
         if (request.conversationId() != null) {
 
-            conversation =
-                    conversationRepository
-                            .findById(request.conversationId())
-                            .orElseThrow(() ->
-                                    new IllegalArgumentException(
-                                            "Chat conversation not found."
-                                    )
-                            );
+            conversation = conversationRepository
+                    .findById(request.conversationId())
+                    .orElseThrow(() ->
+                            new IllegalArgumentException(
+                                    "Chat conversation not found."
+                            )
+                    );
 
         } else {
 
@@ -141,14 +228,13 @@ public class ChatService {
                 );
             }
 
-            conversation =
-                    getOrCreateConversation(
-                            request.orderId(),
-                            senderId,
-                            senderRole,
-                            request.recipientId(),
-                            request.recipientRole()
-                    );
+            conversation = getOrCreateConversation(
+                    request.orderId(),
+                    senderId,
+                    senderRole,
+                    request.recipientId(),
+                    request.recipientRole()
+            );
         }
 
         validateParticipant(
@@ -157,20 +243,18 @@ public class ChatService {
                 senderRole
         );
 
-        // Restaurant chat has a 30-minute restriction.
-        // Delivery partner chat has NO time restriction.
-        validateRestaurantChatTimeLimit(conversation);
+        // Check order status before saving any message.
+        validateConversationWritableIfRequired(conversation);
 
-        ChatMessage savedMessage =
-                messageRepository.save(
-                        new ChatMessage(
-                                conversation.getId(),
-                                senderId,
-                                senderRole,
-                                messageText,
-                                hasImage ? imageUrl : null
-                        )
-                );
+        ChatMessage savedMessage = messageRepository.save(
+                new ChatMessage(
+                        conversation.getId(),
+                        senderId,
+                        senderRole,
+                        messageText,
+                        hasImage ? imageUrl : null
+                )
+        );
 
         return new ChatMessageResponse(
                 savedMessage.getId(),
@@ -185,6 +269,37 @@ public class ChatService {
     }
 
     // =========================================================
+    // VALIDATE WHETHER A CONVERSATION CAN RECEIVE MESSAGES
+    // =========================================================
+
+    private void validateConversationWritableIfRequired(
+            ChatConversation conversation) {
+
+        if (conversation.getOrderId() == null) {
+            throw new IllegalArgumentException(
+                    "Order ID is missing from this conversation."
+            );
+        }
+
+        CustomerOrder order = customerOrderRepository
+                .findById(conversation.getOrderId())
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Order not found.")
+                );
+
+        if (conversation.getConversationType()
+                == ConversationType.CUSTOMER_RESTAURANT) {
+
+            validateRestaurantChatWritable(order);
+
+        } else if (conversation.getConversationType()
+                == ConversationType.CUSTOMER_DELIVERY) {
+
+            validateDeliveryChatWritable(order);
+        }
+    }
+
+    // =========================================================
     // GET OR CREATE CONVERSATION
     // =========================================================
 
@@ -196,20 +311,14 @@ public class ChatService {
             Long recipientId,
             String recipientRole) {
 
-        CustomerOrder order =
-                customerOrderRepository
-                        .findById(orderId)
-                        .orElseThrow(() ->
-                                new IllegalArgumentException(
-                                        "Order not found."
-                                )
-                        );
+        CustomerOrder order = customerOrderRepository
+                .findById(orderId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Order not found.")
+                );
 
-        String normalizedSenderRole =
-                normalizeRole(senderRole);
-
-        String normalizedRecipientRole =
-                normalizeRole(recipientRole);
+        String normalizedSenderRole = normalizeRole(senderRole);
+        String normalizedRecipientRole = normalizeRole(recipientRole);
 
         // CUSTOMER -> RESTAURANT
 
@@ -217,7 +326,7 @@ public class ChatService {
                 && "RESTAURANT_OWNER".equals(normalizedRecipientRole)) {
 
             validateCustomerOwnsOrder(order, senderId);
-            validateRestaurantOrderChatTime(order);
+            validateRestaurantChatWritable(order);
             validateRestaurantOwnerHasOrderItem(order, recipientId);
 
             return conversationRepository
@@ -245,7 +354,7 @@ public class ChatService {
         if ("RESTAURANT_OWNER".equals(normalizedSenderRole)
                 && "CUSTOMER".equals(normalizedRecipientRole)) {
 
-            validateRestaurantOrderChatTime(order);
+            validateRestaurantChatWritable(order);
             validateRestaurantOwnerHasOrderItem(order, senderId);
             validateCustomerOwnsOrder(order, recipientId);
 
@@ -276,8 +385,7 @@ public class ChatService {
 
             validateCustomerOwnsOrder(order, senderId);
             validateDeliveryPartnerAssigned(order, recipientId);
-
-            // No 30-minute restriction for delivery chat.
+            validateDeliveryChatWritable(order);
 
             return conversationRepository
                     .findByOrderIdAndCustomerIdAndDeliveryPartnerIdAndConversationType(
@@ -306,8 +414,7 @@ public class ChatService {
 
             validateDeliveryPartnerAssigned(order, senderId);
             validateCustomerOwnsOrder(order, recipientId);
-
-            // No 30-minute restriction for delivery chat.
+            validateDeliveryChatWritable(order);
 
             return conversationRepository
                     .findByOrderIdAndCustomerIdAndDeliveryPartnerIdAndConversationType(
@@ -355,14 +462,13 @@ public class ChatService {
             );
         }
 
-        ChatConversation conversation =
-                conversationRepository
-                        .findById(conversationId)
-                        .orElseThrow(() ->
-                                new IllegalArgumentException(
-                                        "Chat conversation not found."
-                                )
-                        );
+        ChatConversation conversation = conversationRepository
+                .findById(conversationId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Chat conversation not found."
+                        )
+                );
 
         validateParticipant(
                 conversation,
@@ -370,7 +476,8 @@ public class ChatService {
                 websocketPrincipal.getRole()
         );
 
-        validateRestaurantChatTimeLimit(conversation);
+        // Previous conversations remain readable.
+        // Sending new messages is checked separately.
 
         return messageRepository
                 .findByConversationIdOrderByCreatedAtAsc(conversationId)
@@ -392,55 +499,18 @@ public class ChatService {
 
     // =========================================================
     // GET CUSTOMER CONVERSATIONS
-    //
-    // Existing delivery conversations remain available
-    // after delivery for support.
-    //
-    // Restaurant conversations are available only
-    // during the first 30 minutes.
     // =========================================================
 
     @Transactional(readOnly = true)
     public List<ChatConversationResponse> getCustomerConversations(
             Long customerId) {
 
-        LocalDateTime now = LocalDateTime.now();
-
         return conversationRepository
                 .findByCustomerIdOrderByCreatedAtDesc(customerId)
                 .stream()
-                .filter(conversation -> {
-
-                    if (conversation.getOrderId() == null) {
-                        return false;
-                    }
-
-                    CustomerOrder order =
-                            customerOrderRepository
-                                    .findById(conversation.getOrderId())
-                                    .orElse(null);
-
-                    if (order == null) {
-                        return false;
-                    }
-
-                    if (conversation.getConversationType()
-                            == ConversationType.CUSTOMER_DELIVERY) {
-
-                        return true;
-                    }
-
-                    if (conversation.getConversationType()
-                            == ConversationType.CUSTOMER_RESTAURANT) {
-
-                        return isRestaurantChatWithinWindow(
-                                order,
-                                now
-                        );
-                    }
-
-                    return false;
-                })
+                .filter(conversation ->
+                        conversation.getOrderId() != null
+                )
                 .map(this::toConversationResponse)
                 .toList();
     }
@@ -453,44 +523,25 @@ public class ChatService {
     public List<ChatConversationResponse> getRestaurantConversations(
             Long restaurantOwnerId) {
 
-        LocalDateTime now = LocalDateTime.now();
-
         return conversationRepository
                 .findByRestaurantOwnerIdOrderByCreatedAtDesc(
                         restaurantOwnerId
                 )
                 .stream()
-                .filter(conversation -> {
-
-                    if (conversation.getConversationType()
-                            != ConversationType.CUSTOMER_RESTAURANT) {
-
-                        return false;
-                    }
-
-                    if (conversation.getOrderId() == null) {
-                        return false;
-                    }
-
-                    CustomerOrder order =
-                            customerOrderRepository
-                                    .findById(conversation.getOrderId())
-                                    .orElse(null);
-
-                    return order != null
-                            && isRestaurantChatWithinWindow(
-                                    order,
-                                    now
-                            );
-                })
+                .filter(conversation ->
+                        conversation.getConversationType()
+                                == ConversationType.CUSTOMER_RESTAURANT
+                )
+                .filter(conversation ->
+                        conversation.getOrderId() != null
+                )
                 .map(this::toConversationResponse)
                 .toList();
     }
 
     // =========================================================
     // GET DELIVERY PARTNER CONVERSATIONS
-    //
-    // Existing chats remain available even after delivery.
+    // Previous delivery conversations remain readable.
     // =========================================================
 
     @Transactional(readOnly = true)
@@ -506,28 +557,15 @@ public class ChatService {
                         conversation.getConversationType()
                                 == ConversationType.CUSTOMER_DELIVERY
                 )
+                .filter(conversation ->
+                        conversation.getOrderId() != null
+                )
                 .map(this::toConversationResponse)
                 .toList();
     }
 
     // =========================================================
     // GET CUSTOMER CHAT TARGETS
-    //
-    // START A CHAT:
-    //
-    // RESTAURANT:
-    //   - Order must be within 30 minutes.
-    //   - An existing conversation must not exist.
-    //
-    // DELIVERY PARTNER:
-    //   - Partner must be assigned.
-    //   - Order must have an active delivery status.
-    //   - An existing conversation must not exist.
-    //
-    // DELIVERED / CANCELLED:
-    //   - Never show as new chat targets.
-    //
-    // Existing conversations remain in My Chats.
     // =========================================================
 
     @Transactional(readOnly = true)
@@ -536,25 +574,17 @@ public class ChatService {
 
         List<CustomerOrder> orders =
                 customerOrderRepository
-                        .findByCustomer_IdOrderByOrderDateDesc(
-                                customerId
-                        );
+                        .findByCustomer_IdOrderByOrderDateDesc(customerId);
 
-        List<Map<String, Object>> targets =
-                new ArrayList<>();
+        List<Map<String, Object>> targets = new ArrayList<>();
 
         Set<String> addedTargetKeys = new HashSet<>();
 
-        LocalDateTime now = LocalDateTime.now();
-
         for (CustomerOrder order : orders) {
-
-            // Validate order owner.
 
             if (order.getCustomer() == null
                     || order.getCustomer().getId() == null
                     || !order.getCustomer().getId().equals(customerId)) {
-
                 continue;
             }
 
@@ -564,45 +594,32 @@ public class ChatService {
                 continue;
             }
 
-            // =================================================
             // RESTAURANT CHAT TARGETS
-            // =================================================
 
-            boolean restaurantChatAllowed =
-                    isRestaurantChatWithinWindow(order, now);
-
-            if (restaurantChatAllowed
+            if (!isClosedOrder(order)
                     && order.getItems() != null) {
 
                 for (OrderItem item : order.getItems()) {
 
                     if (item == null
                             || item.getRestaurant() == null
+                            || item.getRestaurant().getRestaurantOwner() == null
                             || item.getRestaurant()
-                                    .getRestaurantOwner() == null
-                            || item.getRestaurant()
-                                    .getRestaurantOwner()
-                                    .getId() == null) {
-
+                                    .getRestaurantOwner().getId() == null) {
                         continue;
                     }
 
                     Long restaurantOwnerId =
                             item.getRestaurant()
-                                    .getRestaurantOwner()
-                                    .getId();
+                                    .getRestaurantOwner().getId();
 
                     String targetKey =
                             orderId + "-RESTAURANT-" + restaurantOwnerId;
 
-                    // Avoid duplicate restaurant targets.
                     if (!addedTargetKeys.add(targetKey)) {
                         continue;
                     }
 
-                    // IMPORTANT:
-                    // Do not show an order again under Start a Chat
-                    // if its restaurant conversation already exists.
                     boolean conversationAlreadyExists =
                             hasRestaurantConversation(
                                     orderId,
@@ -614,61 +631,30 @@ public class ChatService {
                         continue;
                     }
 
-                    Map<String, Object> target =
-                            new LinkedHashMap<>();
+                    Map<String, Object> target = new LinkedHashMap<>();
 
                     target.put("orderId", orderId);
-
-                    target.put(
-                            "conversationType",
-                            "CUSTOMER_RESTAURANT"
-                    );
-
-                    target.put(
-                            "restaurantOwnerId",
-                            restaurantOwnerId
-                    );
-
+                    target.put("conversationType", "CUSTOMER_RESTAURANT");
+                    target.put("restaurantOwnerId", restaurantOwnerId);
                     target.put(
                             "restaurantName",
                             item.getRestaurant().getName()
                     );
-
-                    target.put(
-                            "orderDate",
-                            order.getOrderDate()
-                    );
-
-                    target.put(
-                            "orderCreatedAt",
-                            order.getOrderDate()
-                    );
-
-                    target.put(
-                            "status",
-                            order.getStatus()
-                    );
+                    target.put("orderDate", order.getOrderDate());
+                    target.put("orderCreatedAt", order.getOrderDate());
+                    target.put("status", order.getStatus());
 
                     targets.add(target);
                 }
             }
 
-            // =================================================
             // DELIVERY PARTNER CHAT TARGET
-            // =================================================
 
             if (order.getDeliveryPartner() == null
                     || order.getDeliveryPartner().getId() == null) {
-
                 continue;
             }
 
-            // IMPORTANT:
-            // Only currently active delivery orders can
-            // appear under Start a Chat.
-            //
-            // A delivered or cancelled order is not a
-            // new chat target.
             if (!isActiveDeliveryOrder(order)) {
                 continue;
             }
@@ -683,10 +669,6 @@ public class ChatService {
                 continue;
             }
 
-            // IMPORTANT:
-            // If the delivery conversation already exists,
-            // keep it in My Chats but don't repeat it
-            // under Start a Chat.
             boolean deliveryConversationAlreadyExists =
                     hasDeliveryConversation(
                             orderId,
@@ -698,43 +680,18 @@ public class ChatService {
                 continue;
             }
 
-            Map<String, Object> deliveryTarget =
-                    new LinkedHashMap<>();
+            Map<String, Object> deliveryTarget = new LinkedHashMap<>();
 
-            deliveryTarget.put(
-                    "orderId",
-                    orderId
-            );
-
-            deliveryTarget.put(
-                    "conversationType",
-                    "CUSTOMER_DELIVERY"
-            );
-
-            deliveryTarget.put(
-                    "deliveryPartnerId",
-                    deliveryPartnerId
-            );
-
+            deliveryTarget.put("orderId", orderId);
+            deliveryTarget.put("conversationType", "CUSTOMER_DELIVERY");
+            deliveryTarget.put("deliveryPartnerId", deliveryPartnerId);
             deliveryTarget.put(
                     "deliveryPartnerName",
                     order.getDeliveryPartner().getFullName()
             );
-
-            deliveryTarget.put(
-                    "orderDate",
-                    order.getOrderDate()
-            );
-
-            deliveryTarget.put(
-                    "orderCreatedAt",
-                    order.getOrderDate()
-            );
-
-            deliveryTarget.put(
-                    "status",
-                    order.getStatus()
-            );
+            deliveryTarget.put("orderDate", order.getOrderDate());
+            deliveryTarget.put("orderCreatedAt", order.getOrderDate());
+            deliveryTarget.put("status", order.getStatus());
 
             targets.add(deliveryTarget);
         }
@@ -781,125 +738,6 @@ public class ChatService {
     }
 
     // =========================================================
-    // CHECK ACTIVE DELIVERY ORDER
-    //
-    // Only these statuses can create a new delivery chat:
-    // OUT_FOR_DELIVERY
-    // PICKED_UP
-    // ON_THE_WAY
-    //
-    // DELIVERED and CANCELLED are excluded.
-    // =========================================================
-
-    private boolean isActiveDeliveryOrder(
-            CustomerOrder order) {
-
-        if (order == null || order.getStatus() == null) {
-            return false;
-        }
-
-        String status =
-                String.valueOf(order.getStatus())
-                        .trim()
-                        .toUpperCase()
-                        .replaceAll("[^A-Z0-9]+", "_");
-
-        return Set.of(
-                "OUT_FOR_DELIVERY",
-                "PICKED_UP",
-                "ON_THE_WAY"
-        ).contains(status);
-    }
-
-    // =========================================================
-    // CHECK 30-MINUTE RESTAURANT CHAT WINDOW
-    // =========================================================
-
-    private boolean isRestaurantChatWithinWindow(
-            CustomerOrder order,
-            LocalDateTime now) {
-
-        if (order == null || order.getOrderDate() == null) {
-            return false;
-        }
-
-        LocalDateTime expiry =
-                order.getOrderDate().plusMinutes(30);
-
-        // Strictly before 30 minutes.
-        return now.isBefore(expiry);
-    }
-
-    // =========================================================
-    // VALIDATE RESTAURANT ORDER CHAT TIME
-    // =========================================================
-
-    private void validateRestaurantOrderChatTime(
-            CustomerOrder order) {
-
-        if (order == null) {
-            throw new IllegalArgumentException(
-                    "Order not found."
-            );
-        }
-
-        if (order.getOrderDate() == null) {
-            throw new IllegalArgumentException(
-                    "Restaurant chat is unavailable because the order time is missing."
-            );
-        }
-
-        if (!isRestaurantChatWithinWindow(
-                order,
-                LocalDateTime.now()
-        )) {
-
-            throw new IllegalArgumentException(
-                    "Restaurant chat is available only during the first 30 minutes after placing the order."
-            );
-        }
-    }
-
-    // =========================================================
-    // VALIDATE RESTAURANT CHAT FROM CONVERSATION
-    //
-    // Delivery conversations are not restricted.
-    // =========================================================
-
-    private void validateRestaurantChatTimeLimit(
-            ChatConversation conversation) {
-
-        if (conversation == null) {
-            throw new IllegalArgumentException(
-                    "Chat conversation is required."
-            );
-        }
-
-        if (conversation.getConversationType()
-                != ConversationType.CUSTOMER_RESTAURANT) {
-
-            return;
-        }
-
-        if (conversation.getOrderId() == null) {
-            throw new IllegalArgumentException(
-                    "Order ID is missing from restaurant chat."
-            );
-        }
-
-        CustomerOrder order =
-                customerOrderRepository
-                        .findById(conversation.getOrderId())
-                        .orElseThrow(() ->
-                                new IllegalArgumentException(
-                                        "Order not found."
-                                )
-                        );
-
-        validateRestaurantOrderChatTime(order);
-    }
-
-    // =========================================================
     // VALIDATE CUSTOMER
     // =========================================================
 
@@ -933,12 +771,9 @@ public class ChatService {
 
                 if (item == null
                         || item.getRestaurant() == null
+                        || item.getRestaurant().getRestaurantOwner() == null
                         || item.getRestaurant()
-                                .getRestaurantOwner() == null
-                        || item.getRestaurant()
-                                .getRestaurantOwner()
-                                .getId() == null) {
-
+                                .getRestaurantOwner().getId() == null) {
                     continue;
                 }
 
@@ -1022,52 +857,6 @@ public class ChatService {
     }
 
     // =========================================================
-    // FIND RECIPIENT ID
-    // =========================================================
-
-    private Long getRecipientId(
-            ChatConversation conversation,
-            Long senderId,
-            String senderRole) {
-
-        String role = normalizeRole(senderRole);
-
-        if ("CUSTOMER".equals(role)) {
-
-            if (conversation.getRestaurantOwnerId() != null) {
-                return conversation.getRestaurantOwnerId();
-            }
-
-            return conversation.getDeliveryPartnerId();
-        }
-
-        return conversation.getCustomerId();
-    }
-
-    // =========================================================
-    // FIND RECIPIENT ROLE
-    // =========================================================
-
-    private String getRecipientRole(
-            ChatConversation conversation,
-            Long senderId,
-            String senderRole) {
-
-        String role = normalizeRole(senderRole);
-
-        if ("CUSTOMER".equals(role)) {
-
-            if (conversation.getRestaurantOwnerId() != null) {
-                return "RESTAURANT_OWNER";
-            }
-
-            return "DELIVERY_PARTNER";
-        }
-
-        return "CUSTOMER";
-    }
-
-    // =========================================================
     // NORMALIZE ROLE
     // =========================================================
 
@@ -1090,17 +879,23 @@ public class ChatService {
         String restaurantName = null;
         String deliveryPartnerName = null;
         LocalDateTime orderCreatedAt = null;
+        String orderStatus = null;
 
-        CustomerOrder order =
-                customerOrderRepository
-                        .findById(conversation.getOrderId())
-                        .orElse(null);
+        CustomerOrder order = null;
+
+        if (conversation.getOrderId() != null) {
+
+            order = customerOrderRepository
+                    .findById(conversation.getOrderId())
+                    .orElse(null);
+        }
 
         if (order != null) {
 
             orderCreatedAt = order.getOrderDate();
+            orderStatus = order.getStatus();
 
-            // Restaurant name.
+            // Restaurant name
 
             if (conversation.getRestaurantOwnerId() != null
                     && order.getItems() != null) {
@@ -1109,20 +904,16 @@ public class ChatService {
 
                     if (item == null
                             || item.getRestaurant() == null
+                            || item.getRestaurant().getRestaurantOwner() == null
                             || item.getRestaurant()
-                                    .getRestaurantOwner() == null
-                            || item.getRestaurant()
-                                    .getRestaurantOwner()
-                                    .getId() == null) {
-
+                                    .getRestaurantOwner().getId() == null) {
                         continue;
                     }
 
                     if (conversation.getRestaurantOwnerId()
                             .equals(
                                     item.getRestaurant()
-                                            .getRestaurantOwner()
-                                            .getId()
+                                            .getRestaurantOwner().getId()
                             )) {
 
                         restaurantName =
@@ -1133,14 +924,12 @@ public class ChatService {
                 }
             }
 
-            // Delivery partner name.
+            // Delivery partner name
 
             if (conversation.getDeliveryPartnerId() != null
                     && order.getDeliveryPartner() != null
                     && conversation.getDeliveryPartnerId()
-                            .equals(
-                                    order.getDeliveryPartner().getId()
-                            )) {
+                            .equals(order.getDeliveryPartner().getId())) {
 
                 deliveryPartnerName =
                         order.getDeliveryPartner().getFullName();
@@ -1157,7 +946,8 @@ public class ChatService {
                 conversation.getCreatedAt(),
                 restaurantName,
                 deliveryPartnerName,
-                orderCreatedAt
+                orderCreatedAt,
+                orderStatus
         );
     }
 
@@ -1182,14 +972,13 @@ public class ChatService {
             );
         }
 
-        ChatConversation conversation =
-                conversationRepository
-                        .findById(conversationId)
-                        .orElseThrow(() ->
-                                new IllegalArgumentException(
-                                        "Chat conversation not found."
-                                )
-                        );
+        ChatConversation conversation = conversationRepository
+                .findById(conversationId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Chat conversation not found."
+                        )
+                );
 
         validateParticipant(
                 conversation,
@@ -1197,10 +986,8 @@ public class ChatService {
                 websocketPrincipal.getRole()
         );
 
-        // Restaurant chat: 30 minutes.
-        // Delivery chat: no time restriction.
-
-        validateRestaurantChatTimeLimit(conversation);
+        // Previous conversations can still be opened.
+        // Sending messages is checked separately.
 
         return conversation;
     }

@@ -1,6 +1,10 @@
+
 package com.example.FoodXpress_backend.entity;
 
 import jakarta.persistence.*;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "restaurants")
@@ -49,15 +53,61 @@ public class Restaurant {
     )
     private String approvalStatus = "APPROVED";
 
-    // ==========================================
-    // RESTAURANT LOCATION
-    // ==========================================
+    @Column(name = "rejection_reason", length = 1000)
+    private String rejectionReason;
+
+    @Column(name = "fssai_license_number", length = 14)
+    private String fssaiLicenseNumber;
+
+    @Column(name = "fssai_valid_from")
+    private String fssaiValidFrom;
+
+    @Column(name = "fssai_valid_until")
+    private String fssaiValidUntil;
+
+    @Column(name = "fssai_document_filename", length = 255)
+    private String fssaiDocumentFilename;
+
+    @Column(
+        name = "fssai_verification_status",
+        length = 20,
+        nullable = false
+    )
+    private String fssaiVerificationStatus = "PENDING";
 
     @Column(name = "latitude")
     private Double latitude;
 
     @Column(name = "longitude")
     private Double longitude;
+
+    // ==========================================
+    // FOOD XPRESS RESTAURANT CATEGORY
+    // ==========================================
+
+    @Column(
+        name = "restaurant_category",
+        nullable = false,
+        length = 20
+    )
+    private String restaurantCategory = "NEW";
+
+    @Column(
+        name = "commission_rate",
+        nullable = false,
+        precision = 5,
+        scale = 2
+    )
+    private BigDecimal commissionRate = new BigDecimal("12.00");
+
+    @Column(name = "registered_at", nullable = false)
+    private LocalDateTime registeredAt;
+
+    @Column(name = "approved_at")
+    private LocalDateTime approvedAt;
+
+    @Column(name = "category_updated_at")
+    private LocalDateTime categoryUpdatedAt;
 
     public Restaurant() {
     }
@@ -81,6 +131,30 @@ public class Restaurant {
         this.active = active;
         this.freeDelivery = freeDelivery;
     }
+
+    @PrePersist
+    public void onCreate() {
+
+        if (registeredAt == null) {
+            registeredAt = LocalDateTime.now();
+        }
+
+        if (restaurantCategory == null || restaurantCategory.isBlank()) {
+            restaurantCategory = "NEW";
+        }
+
+        if (commissionRate == null) {
+            commissionRate = new BigDecimal("12.00");
+        }
+
+        if (categoryUpdatedAt == null) {
+            categoryUpdatedAt = registeredAt;
+        }
+    }
+
+    // ==========================================
+    // BASIC GETTERS AND SETTERS
+    // ==========================================
 
     public Long getId() {
         return id;
@@ -174,9 +248,53 @@ public class Restaurant {
         this.approvalStatus = approvalStatus;
     }
 
-    // ==========================================
-    // LOCATION GETTERS / SETTERS
-    // ==========================================
+    public String getRejectionReason() {
+        return rejectionReason;
+    }
+
+    public void setRejectionReason(String rejectionReason) {
+        this.rejectionReason = rejectionReason;
+    }
+
+    public String getFssaiLicenseNumber() {
+        return fssaiLicenseNumber;
+    }
+
+    public void setFssaiLicenseNumber(String fssaiLicenseNumber) {
+        this.fssaiLicenseNumber = fssaiLicenseNumber;
+    }
+
+    public String getFssaiValidFrom() {
+        return fssaiValidFrom;
+    }
+
+    public void setFssaiValidFrom(String fssaiValidFrom) {
+        this.fssaiValidFrom = fssaiValidFrom;
+    }
+
+    public String getFssaiValidUntil() {
+        return fssaiValidUntil;
+    }
+
+    public void setFssaiValidUntil(String fssaiValidUntil) {
+        this.fssaiValidUntil = fssaiValidUntil;
+    }
+
+    public String getFssaiDocumentFilename() {
+        return fssaiDocumentFilename;
+    }
+
+    public void setFssaiDocumentFilename(String filename) {
+        this.fssaiDocumentFilename = filename;
+    }
+
+    public String getFssaiVerificationStatus() {
+        return fssaiVerificationStatus;
+    }
+
+    public void setFssaiVerificationStatus(String status) {
+        this.fssaiVerificationStatus = status;
+    }
 
     public Double getLatitude() {
         return latitude;
@@ -192,5 +310,49 @@ public class Restaurant {
 
     public void setLongitude(Double longitude) {
         this.longitude = longitude;
+    }
+
+    // ==========================================
+    // CATEGORY AND COMMISSION GETTERS / SETTERS
+    // ==========================================
+
+    public String getRestaurantCategory() {
+        return restaurantCategory;
+    }
+
+    public void setRestaurantCategory(String restaurantCategory) {
+        this.restaurantCategory = restaurantCategory;
+    }
+
+    public BigDecimal getCommissionRate() {
+        return commissionRate;
+    }
+
+    public void setCommissionRate(BigDecimal commissionRate) {
+        this.commissionRate = commissionRate;
+    }
+
+    public LocalDateTime getRegisteredAt() {
+        return registeredAt;
+    }
+
+    public void setRegisteredAt(LocalDateTime registeredAt) {
+        this.registeredAt = registeredAt;
+    }
+
+    public LocalDateTime getApprovedAt() {
+        return approvedAt;
+    }
+
+    public void setApprovedAt(LocalDateTime approvedAt) {
+        this.approvedAt = approvedAt;
+    }
+
+    public LocalDateTime getCategoryUpdatedAt() {
+        return categoryUpdatedAt;
+    }
+
+    public void setCategoryUpdatedAt(LocalDateTime categoryUpdatedAt) {
+        this.categoryUpdatedAt = categoryUpdatedAt;
     }
 }

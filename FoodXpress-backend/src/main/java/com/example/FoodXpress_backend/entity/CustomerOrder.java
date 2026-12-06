@@ -85,6 +85,26 @@ public class CustomerOrder {
     @Column(name = "pincode")
     private String pincode;
 
+    // CUSTOMER DESTINATION GPS SNAPSHOT
+    @Column(name = "delivery_latitude")
+    private Double deliveryLatitude;
+
+    @Column(name = "delivery_longitude")
+    private Double deliveryLongitude;
+
+    @Column(name = "delivery_formatted_address", length = 1000)
+    private String deliveryFormattedAddress;
+
+    // DELIVERY PARTNER LATEST GPS LOCATION
+    @Column(name = "last_partner_latitude")
+    private Double lastPartnerLatitude;
+
+    @Column(name = "last_partner_longitude")
+    private Double lastPartnerLongitude;
+
+    @Column(name = "location_updated_at")
+    private LocalDateTime locationUpdatedAt;
+
     // DELIVERY PARTNER ASSIGNMENT
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "delivery_partner_id")
@@ -300,6 +320,56 @@ public class CustomerOrder {
 
     public void setPincode(String pincode) {
         this.pincode = pincode;
+    }
+
+    // CUSTOMER DESTINATION GPS GETTERS AND SETTERS
+    public Double getDeliveryLatitude() {
+        return deliveryLatitude;
+    }
+
+    public void setDeliveryLatitude(Double deliveryLatitude) {
+        this.deliveryLatitude = deliveryLatitude;
+    }
+
+    public Double getDeliveryLongitude() {
+        return deliveryLongitude;
+    }
+
+    public void setDeliveryLongitude(Double deliveryLongitude) {
+        this.deliveryLongitude = deliveryLongitude;
+    }
+
+    public String getDeliveryFormattedAddress() {
+        return deliveryFormattedAddress;
+    }
+
+    public void setDeliveryFormattedAddress(String deliveryFormattedAddress) {
+        this.deliveryFormattedAddress = deliveryFormattedAddress;
+    }
+
+    // DELIVERY PARTNER GPS GETTERS AND SETTERS
+    public Double getLastPartnerLatitude() {
+        return lastPartnerLatitude;
+    }
+
+    public void setLastPartnerLatitude(Double lastPartnerLatitude) {
+        this.lastPartnerLatitude = lastPartnerLatitude;
+    }
+
+    public Double getLastPartnerLongitude() {
+        return lastPartnerLongitude;
+    }
+
+    public void setLastPartnerLongitude(Double lastPartnerLongitude) {
+        this.lastPartnerLongitude = lastPartnerLongitude;
+    }
+
+    public LocalDateTime getLocationUpdatedAt() {
+        return locationUpdatedAt;
+    }
+
+    public void setLocationUpdatedAt(LocalDateTime locationUpdatedAt) {
+        this.locationUpdatedAt = locationUpdatedAt;
     }
 
     // DELIVERY PARTNER GETTER AND SETTER

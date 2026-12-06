@@ -15,16 +15,17 @@ public class OrderItem {
     @JoinColumn(name = "order_id", nullable = false)
     private CustomerOrder customerOrder;
 
+    // Original menu food item relationship
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "food_item_id")
+    private FoodItem foodItem;
+
     @Column(name = "food_name", nullable = false, length = 120)
     private String foodName;
 
     @Column(name = "restaurant_name", nullable = false, length = 120)
     private String restaurantName;
 
-    /*
-     * Connect this order item to its actual restaurant.
-     * Nullable initially to avoid breaking existing order records.
-     */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "restaurant_id")
     private Restaurant restaurant;
@@ -44,7 +45,7 @@ public class OrderItem {
     public OrderItem() {
     }
 
-    // Existing constructor retained for compatibility.
+    // Existing constructor retained for compatibility
     public OrderItem(
             String foodName,
             String restaurantName,
@@ -60,7 +61,7 @@ public class OrderItem {
         this.imageUrl = imageUrl;
     }
 
-    // Constructor used when creating new orders with a restaurant association.
+    // Constructor with restaurant association
     public OrderItem(
             String foodName,
             Restaurant restaurant,
@@ -70,12 +71,38 @@ public class OrderItem {
 
         this.foodName = foodName;
         this.restaurant = restaurant;
+
         this.restaurantName =
-                restaurant != null ? restaurant.getName() : "Unknown Restaurant";
+                restaurant != null && restaurant.getName() != null
+                        ? restaurant.getName()
+                        : "Unknown Restaurant";
+
         this.unitPrice = unitPrice;
         this.quantity = quantity;
         this.subtotal = roundMoney(unitPrice * quantity);
         this.imageUrl = imageUrl;
+    }
+
+    // Constructor with original menu food item
+    public OrderItem(
+            FoodItem foodItem,
+            double unitPrice,
+            int quantity) {
+
+        this.foodItem = foodItem;
+
+        this.foodName = foodItem.getName();
+        this.restaurant = foodItem.getRestaurant();
+
+        this.restaurantName =
+                foodItem.getRestaurant() != null
+                        ? foodItem.getRestaurant().getName()
+                        : "Unknown Restaurant";
+
+        this.unitPrice = unitPrice;
+        this.quantity = quantity;
+        this.subtotal = roundMoney(unitPrice * quantity);
+        this.imageUrl = foodItem.getImageUrl();
     }
 
     private double roundMoney(double amount) {
@@ -94,11 +121,25 @@ public class OrderItem {
         this.customerOrder = customerOrder;
     }
 
+    public FoodItem getFoodItem() {
+        return foodItem;
+    }
+
+    public void setFoodItem(FoodItem foodItem) {
+        this.foodItem = foodItem;
+    }
+
     public String getFoodName() {
         return foodName;
     }
 
     public String getRestaurantName() {
+        if (restaurant != null
+                && restaurant.getName() != null
+                && !restaurant.getName().isBlank()) {
+            return restaurant.getName();
+        }
+
         return restaurantName;
     }
 

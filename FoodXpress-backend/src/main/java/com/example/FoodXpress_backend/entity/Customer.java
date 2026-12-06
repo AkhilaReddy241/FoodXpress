@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.entity;
 
 import jakarta.persistence.*;
@@ -27,17 +28,10 @@ public class Customer {
     @Column(nullable = false, length = 10)
     private String phone;
 
-    @Column(
-        name = "password_hash",
-        nullable = true
-    )
+    @Column(name = "password_hash", nullable = true)
     private String passwordHash;
 
-    @Column(
-        name = "google_id",
-        unique = true,
-        length = 255
-    )
+    @Column(name = "google_id", unique = true, length = 255)
     private String googleId;
 
     @Column(
@@ -46,6 +40,13 @@ public class Customer {
         columnDefinition = "boolean default true"
     )
     private boolean active = true;
+
+    @Column(
+        name = "is_deleted",
+        nullable = false,
+        columnDefinition = "boolean default false"
+    )
+    private boolean deleted = false;
 
     protected Customer() {
     }
@@ -61,6 +62,7 @@ public class Customer {
         this.phone = phone;
         this.passwordHash = passwordHash;
         this.active = true;
+        this.deleted = false;
     }
 
     public Long getId() {
@@ -91,6 +93,10 @@ public class Customer {
         return active;
     }
 
+    public boolean isDeleted() {
+        return deleted;
+    }
+
     public void setName(String name) {
         this.name = name;
     }
@@ -109,5 +115,9 @@ public class Customer {
 
     public void setActive(boolean active) {
         this.active = active;
+    }
+
+    public void setDeleted(boolean deleted) {
+        this.deleted = deleted;
     }
 }

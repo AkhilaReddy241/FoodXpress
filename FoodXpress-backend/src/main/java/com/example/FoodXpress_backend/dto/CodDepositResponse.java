@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.dto;
 
 import java.math.BigDecimal;
@@ -10,6 +11,8 @@ public record CodDepositResponse(
         String partnerName,
         BigDecimal amount,
         String depositMethod,
+        String senderUpiId,
+        String bankAccountHolderName,
         String transactionReference,
         String status,
         LocalDateTime submittedAt,

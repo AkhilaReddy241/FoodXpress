@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 
@@ -21,23 +22,18 @@ function DeliveryPartnerRegister() {
     email: "",
     phone: "",
     address: "",
-
     idProofType: "",
     idProofNumber: "",
-
     vehicleType: "",
     vehicleNumber: "",
     licenseNumber: "",
-
     bankAccountHolderName: "",
     bankName: "",
     bankAccountNumber: "",
     confirmBankAccountNumber: "",
     ifscCode: "",
-
     upiId: "",
     confirmUpiId: "",
-
     password: "",
     confirmPassword: "",
   });
@@ -47,8 +43,18 @@ function DeliveryPartnerRegister() {
     licenseProof: null,
   });
 
+  // OTP states
+  const [otp, setOtp] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const normalizedEmail = formData.email.trim().toLowerCase();
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -68,8 +74,136 @@ function DeliveryPartnerRegister() {
       [name]: updatedValue,
     }));
 
-    if (error) {
+    // If email changes, previous OTP verification is invalid.
+    if (name === "email") {
+      setOtp("");
+      setOtpSent(false);
+      setEmailVerified(false);
+      setSuccess("");
+    }
+
+    setError("");
+  };
+
+  // SEND OTP
+  const handleSendOtp = async () => {
+    setError("");
+    setSuccess("");
+
+    if (!normalizedEmail) {
+      setError("Please enter your email address first.");
+      return;
+    }
+
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (!emailPattern.test(normalizedEmail)) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+
+    if (emailVerified) {
+      setSuccess("Your email address is already verified.");
+      return;
+    }
+
+    setOtpSending(true);
+
+    try {
+      const response = await fetch(
+        `${API_URL}/register/send-otp`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email: normalizedEmail,
+          }),
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          data.message ||
+          data.error ||
+          "Unable to send OTP. Please try again."
+        );
+      }
+
+      setOtpSent(true);
+      setOtp("");
+      setSuccess(
+        data.message ||
+        "OTP sent successfully. Please check your email inbox and spam folder."
+      );
+    } catch (err) {
+      setError(
+        err.message ||
+        "Unable to send OTP. Please check your connection."
+      );
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  // VERIFY OTP
+  const handleVerifyOtp = async () => {
+    setError("");
+    setSuccess("");
+
+    if (!otpSent) {
+      setError("Please send an OTP to your email first.");
+      return;
+    }
+
+    if (!/^\d{6}$/.test(otp)) {
+      setError("Please enter the valid 6-digit OTP.");
+      return;
+    }
+
+    setOtpVerifying(true);
+
+    try {
+      const response = await fetch(
+        `${API_URL}/register/verify-otp`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email: normalizedEmail,
+            otp: otp.trim(),
+          }),
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          data.message ||
+          data.error ||
+          "Invalid OTP. Please try again."
+        );
+      }
+
+      setEmailVerified(true);
+      setSuccess(
+        data.message ||
+        "Email address verified successfully!"
+      );
       setError("");
+    } catch (err) {
+      setError(
+        err.message ||
+        "OTP verification failed. Please try again."
+      );
+    } finally {
+      setOtpVerifying(false);
     }
   };
 
@@ -100,6 +234,34 @@ function DeliveryPartnerRegister() {
   };
 
   const validateForm = () => {
+    if (!emailVerified) {
+      return "Please verify your email address using OTP before registration.";
+    }
+
+    if (!formData.fullName.trim()) {
+      return "Please enter your full name.";
+    }
+
+    if (!formData.phone.trim()) {
+      return "Please enter your phone number.";
+    }
+
+    if (!formData.address.trim()) {
+      return "Please enter your address.";
+    }
+
+    if (!formData.idProofType || !formData.idProofNumber.trim()) {
+      return "Please enter your ID proof details.";
+    }
+
+    if (!formData.vehicleType || !formData.vehicleNumber.trim()) {
+      return "Please enter your vehicle details.";
+    }
+
+    if (!formData.licenseNumber.trim()) {
+      return "Please enter your driving licence number.";
+    }
+
     const bankAccountNumber =
       formData.bankAccountNumber.trim();
 
@@ -109,16 +271,9 @@ function DeliveryPartnerRegister() {
     const ifscCode =
       formData.ifscCode.trim().toUpperCase();
 
-    const upiId =
-      formData.upiId.trim();
+    const upiId = formData.upiId.trim();
+    const confirmUpiId = formData.confirmUpiId.trim();
 
-    const confirmUpiId =
-      formData.confirmUpiId.trim();
-
-    /*
-     * Bank details are required in the current
-     * registration flow.
-     */
     if (
       !formData.bankAccountHolderName.trim() ||
       !formData.bankName.trim() ||
@@ -129,96 +284,57 @@ function DeliveryPartnerRegister() {
       return "Please enter all required bank account details.";
     }
 
-    if (
-      bankAccountNumber !== confirmBankAccountNumber
-    ) {
+    if (bankAccountNumber !== confirmBankAccountNumber) {
       return "Bank account numbers do not match.";
     }
 
     if (!/^\d{9,18}$/.test(bankAccountNumber)) {
-      return (
-        "Enter a valid bank account number containing " +
-        "9 to 18 digits."
-      );
+      return "Enter a valid bank account number containing 9 to 18 digits.";
     }
 
-    /*
-     * Standard Indian IFSC format:
-     * 4 letters + 0 + 6 alphanumeric characters
-     *
-     * Example:
-     * SBIN0001234
-     */
     if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscCode)) {
-      return (
-        "Enter a valid 11-character IFSC code, " +
-        "for example SBIN0001234."
-      );
+      return "Enter a valid 11-character IFSC code, for example SBIN0001234.";
     }
 
-    /*
-     * ID proof is required.
-     */
     if (!files.idProofFile) {
       return "Please upload your ID proof.";
     }
 
-    /*
-     * Driving licence proof is required.
-     */
     if (!files.licenseProof) {
       return "Please upload your driving licence proof.";
     }
 
-    /*
-     * UPI is optional.
-     *
-     * If the user enters either field,
-     * both fields must be completed and match.
-     */
     if (upiId || confirmUpiId) {
       if (!upiId || !confirmUpiId) {
         return "Please enter and confirm your UPI ID.";
       }
 
-      if (
-        upiId.toLowerCase() !==
-        confirmUpiId.toLowerCase()
-      ) {
+      if (upiId.toLowerCase() !== confirmUpiId.toLowerCase()) {
         return "UPI IDs do not match.";
       }
 
-      if (
-        !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(
-          upiId
-        )
-      ) {
-        return (
-          "Enter a valid UPI ID, for example name@upi."
-        );
+      if (!/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(upiId)) {
+        return "Enter a valid UPI ID, for example name@upi.";
       }
     }
 
-    /*
-     * Password validation.
-     */
     if (formData.password.length < 8) {
       return "Password must contain at least 8 characters.";
     }
 
-    if (
-      formData.password !==
-      formData.confirmPassword
-    ) {
+    if (formData.password !== formData.confirmPassword) {
       return "Passwords do not match.";
     }
 
     return "";
   };
 
+  // REGISTER DELIVERY PARTNER
   const handleSubmit = async (event) => {
     event.preventDefault();
+
     setError("");
+    setSuccess("");
 
     const validationError = validateForm();
 
@@ -232,76 +348,36 @@ function DeliveryPartnerRegister() {
     try {
       const payload = new FormData();
 
-      /*
-       * Append normal form fields.
-       */
-      Object.entries(formData).forEach(
-        ([key, value]) => {
-          payload.append(key, value.trim());
-        }
-      );
+      Object.entries(formData).forEach(([key, value]) => {
+        payload.append(key, value.trim());
+      });
 
-      /*
-       * Normalize specific values before sending.
-       */
-      payload.set(
-        "email",
-        formData.email.trim().toLowerCase()
-      );
+      payload.set("email", normalizedEmail);
 
       payload.set(
         "vehicleNumber",
-        formData.vehicleNumber
-          .trim()
-          .toUpperCase()
+        formData.vehicleNumber.trim().toUpperCase()
       );
 
       payload.set(
         "licenseNumber",
-        formData.licenseNumber
-          .trim()
-          .toUpperCase()
+        formData.licenseNumber.trim().toUpperCase()
       );
 
       payload.set(
         "ifscCode",
-        formData.ifscCode
-          .trim()
-          .toUpperCase()
+        formData.ifscCode.trim().toUpperCase()
       );
 
-      payload.set(
-        "upiId",
-        formData.upiId.trim()
-      );
-
+      payload.set("upiId", formData.upiId.trim());
       payload.set(
         "confirmUpiId",
         formData.confirmUpiId.trim()
       );
 
-      /*
-       * Append only the two required documents.
-       *
-       * IMPORTANT:
-       * There is intentionally NO bankProof here.
-       */
-      payload.append(
-        "idProofFile",
-        files.idProofFile
-      );
+      payload.append("idProofFile", files.idProofFile);
+      payload.append("licenseProof", files.licenseProof);
 
-      payload.append(
-        "licenseProof",
-        files.licenseProof
-      );
-
-      /*
-       * Do NOT manually set Content-Type.
-       *
-       * The browser automatically creates the
-       * multipart/form-data boundary.
-       */
       const response = await fetch(
         `${API_URL}/register`,
         {
@@ -310,26 +386,26 @@ function DeliveryPartnerRegister() {
         }
       );
 
-      const data =
-        await response.json().catch(() => ({}));
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
         throw new Error(
           data.message ||
-            "Registration failed. Please check your details and try again."
+          data.error ||
+          "Registration failed. Please check your details and try again."
         );
       }
 
       alert(
         data.message ||
-          "Registration submitted successfully. Please wait for admin verification."
+        "Registration submitted successfully. Please wait for admin verification."
       );
 
       navigate("/delivery/login");
     } catch (err) {
       setError(
         err.message ||
-          "Unable to connect to the backend. Please try again."
+        "Unable to connect to the backend. Please try again."
       );
     } finally {
       setLoading(false);
@@ -342,11 +418,7 @@ function DeliveryPartnerRegister() {
     color: "#351078",
   };
 
-  const renderFileInput = (
-    name,
-    label,
-    required = true
-  ) => (
+  const renderFileInput = (name, label, required = true) => (
     <div className="col-md-6">
       <label
         htmlFor={name}
@@ -419,6 +491,11 @@ function DeliveryPartnerRegister() {
             font-size: 17px;
           }
         }
+
+        .otp-verified {
+          color: #198754;
+          font-weight: 600;
+        }
       `}</style>
 
       <div
@@ -439,33 +516,31 @@ function DeliveryPartnerRegister() {
           delivering with us.
         </p>
 
-        {/* ERROR */}
+        {/* ERROR MESSAGE */}
         {error && (
-          <div
-            className="alert alert-danger"
-            role="alert"
-          >
+          <div className="alert alert-danger" role="alert">
             {error}
+          </div>
+        )}
+
+        {/* SUCCESS MESSAGE */}
+        {success && (
+          <div className="alert alert-success" role="status">
+            {success}
           </div>
         )}
 
         <form onSubmit={handleSubmit}>
 
           {/* PERSONAL INFORMATION */}
-          <h5
-            className="fw-bold mb-3"
-            style={headingStyle}
-          >
+          <h5 className="fw-bold mb-3" style={headingStyle}>
             Personal Information
           </h5>
 
           <div className="row g-3">
 
             <div className="col-md-6">
-              <label
-                htmlFor="fullName"
-                className="form-label"
-              >
+              <label htmlFor="fullName" className="form-label">
                 Full Name *
               </label>
 
@@ -481,31 +556,132 @@ function DeliveryPartnerRegister() {
               />
             </div>
 
-            <div className="col-md-6">
-              <label
-                htmlFor="email"
-                className="form-label"
-              >
+            {/* EMAIL + SEND OTP */}
+            <div className="col-12">
+              <label htmlFor="email" className="form-label">
                 Email Address *
               </label>
 
-              <input
-                id="email"
-                type="email"
-                name="email"
-                className={inputClass}
-                value={formData.email}
-                onChange={handleChange}
-                autoComplete="email"
-                required
-              />
+              <div className="row g-2">
+                <div className="col-md-8">
+                  <input
+                    id="email"
+                    type="email"
+                    name="email"
+                    className="form-control"
+                    value={formData.email}
+                    onChange={handleChange}
+                    autoComplete="email"
+                    placeholder="Enter your email address"
+                    disabled={emailVerified}
+                    required
+                  />
+                </div>
+
+                <div className="col-md-4">
+                  <button
+                    type="button"
+                    className="btn w-100 fw-semibold"
+                    onClick={handleSendOtp}
+                    disabled={
+                      otpSending ||
+                      emailVerified ||
+                      !normalizedEmail
+                    }
+                    style={{
+                      backgroundColor: emailVerified
+                        ? "#198754"
+                        : "#641bc2",
+                      color: "#FFFFFF",
+                      border: "none",
+                      minHeight: "38px",
+                    }}
+                  >
+                    {emailVerified
+                      ? "Verified ✓"
+                      : otpSending
+                      ? "Sending..."
+                      : otpSent
+                      ? "Resend OTP"
+                      : "Send OTP"}
+                  </button>
+                </div>
+              </div>
+
+              {emailVerified && (
+                <small className="otp-verified d-block mt-2">
+                  <span>✓</span> Your email address is verified.
+                </small>
+              )}
+
+              {/* OTP INPUT */}
+              {otpSent && !emailVerified && (
+                <div className="mt-3 p-3 rounded-3 border bg-light">
+                  <label htmlFor="otp" className="form-label fw-semibold">
+                    Enter 6-Digit Email OTP
+                  </label>
+
+                  <div className="row g-2">
+                    <div className="col-md-8">
+                      <input
+                        id="otp"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        className="form-control"
+                        placeholder="Enter OTP"
+                        value={otp}
+                        maxLength={6}
+                        onChange={(event) => {
+                          setOtp(
+                            event.target.value
+                              .replace(/\D/g, "")
+                              .slice(0, 6)
+                          );
+                          setError("");
+                        }}
+                      />
+                    </div>
+
+                    <div className="col-md-4">
+                      <button
+                        type="button"
+                        className="btn w-100 fw-semibold"
+                        onClick={handleVerifyOtp}
+                        disabled={
+                          otpVerifying ||
+                          otp.length !== 6
+                        }
+                        style={{
+                          backgroundColor: "#351078",
+                          color: "#FFFFFF",
+                          border: "none",
+                          minHeight: "38px",
+                        }}
+                      >
+                        {otpVerifying
+                          ? "Verifying..."
+                          : "Verify OTP"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <small className="text-secondary d-block mt-2">
+                    Enter the six-digit OTP sent to your email.
+                    Check your spam folder if you cannot find it.
+                  </small>
+                </div>
+              )}
+
+              {!otpSent && !emailVerified && (
+                <small className="text-secondary d-block mt-2">
+                  Verify your email address before submitting registration.
+                </small>
+              )}
             </div>
 
             <div className="col-md-6">
-              <label
-                htmlFor="phone"
-                className="form-label"
-              >
+              <label htmlFor="phone" className="form-label">
                 Phone Number *
               </label>
 
@@ -522,10 +698,7 @@ function DeliveryPartnerRegister() {
             </div>
 
             <div className="col-12">
-              <label
-                htmlFor="address"
-                className="form-label"
-              >
+              <label htmlFor="address" className="form-label">
                 Address *
               </label>
 
@@ -539,26 +712,18 @@ function DeliveryPartnerRegister() {
                 required
               />
             </div>
-
           </div>
 
           <hr className="my-4" />
 
           {/* IDENTITY VERIFICATION */}
-          <h5
-            className="fw-bold mb-3"
-            style={headingStyle}
-          >
+          <h5 className="fw-bold mb-3" style={headingStyle}>
             Identity Verification
           </h5>
 
           <div className="row g-3">
-
             <div className="col-md-6">
-              <label
-                htmlFor="idProofType"
-                className="form-label"
-              >
+              <label htmlFor="idProofType" className="form-label">
                 ID Proof Type *
               </label>
 
@@ -570,33 +735,16 @@ function DeliveryPartnerRegister() {
                 onChange={handleChange}
                 required
               >
-                <option value="">
-                  Select ID proof
-                </option>
-
-                <option value="AADHAAR">
-                  Aadhaar Card
-                </option>
-
-                <option value="PAN">
-                  PAN Card
-                </option>
-
-                <option value="VOTER_ID">
-                  Voter ID
-                </option>
-
-                <option value="PASSPORT">
-                  Passport
-                </option>
+                <option value="">Select ID proof</option>
+                <option value="AADHAAR">Aadhaar Card</option>
+                <option value="PAN">PAN Card</option>
+                <option value="VOTER_ID">Voter ID</option>
+                <option value="PASSPORT">Passport</option>
               </select>
             </div>
 
             <div className="col-md-6">
-              <label
-                htmlFor="idProofNumber"
-                className="form-label"
-              >
+              <label htmlFor="idProofNumber" className="form-label">
                 ID Proof Number *
               </label>
 
@@ -610,30 +758,19 @@ function DeliveryPartnerRegister() {
               />
             </div>
 
-            {renderFileInput(
-              "idProofFile",
-              "Upload ID Proof"
-            )}
-
+            {renderFileInput("idProofFile", "Upload ID Proof")}
           </div>
 
           <hr className="my-4" />
 
           {/* VEHICLE INFORMATION */}
-          <h5
-            className="fw-bold mb-3"
-            style={headingStyle}
-          >
+          <h5 className="fw-bold mb-3" style={headingStyle}>
             Vehicle Information
           </h5>
 
           <div className="row g-3">
-
             <div className="col-md-6">
-              <label
-                htmlFor="vehicleType"
-                className="form-label"
-              >
+              <label htmlFor="vehicleType" className="form-label">
                 Vehicle Type *
               </label>
 
@@ -645,33 +782,16 @@ function DeliveryPartnerRegister() {
                 onChange={handleChange}
                 required
               >
-                <option value="">
-                  Select vehicle type
-                </option>
-
-                <option value="BIKE">
-                  Bike
-                </option>
-
-                <option value="SCOOTER">
-                  Scooty
-                </option>
-
-                <option value="BICYCLE">
-                  Bicycle
-                </option>
-
-                <option value="CAR">
-                  Car
-                </option>
+                <option value="">Select vehicle type</option>
+                <option value="BIKE">Bike</option>
+                <option value="SCOOTER">Scooty</option>
+                <option value="BICYCLE">Bicycle</option>
+                <option value="CAR">Car</option>
               </select>
             </div>
 
             <div className="col-md-6">
-              <label
-                htmlFor="vehicleNumber"
-                className="form-label"
-              >
+              <label htmlFor="vehicleNumber" className="form-label">
                 Vehicle Registration Number *
               </label>
 
@@ -687,10 +807,7 @@ function DeliveryPartnerRegister() {
             </div>
 
             <div className="col-md-6">
-              <label
-                htmlFor="licenseNumber"
-                className="form-label"
-              >
+              <label htmlFor="licenseNumber" className="form-label">
                 Driving Licence Number *
               </label>
 
@@ -709,21 +826,16 @@ function DeliveryPartnerRegister() {
               "licenseProof",
               "Upload Driving Licence"
             )}
-
           </div>
 
           <hr className="my-4" />
 
           {/* BANK ACCOUNT INFORMATION */}
-          <h5
-            className="fw-bold mb-3"
-            style={headingStyle}
-          >
+          <h5 className="fw-bold mb-3" style={headingStyle}>
             Bank Account Information
           </h5>
 
           <div className="row g-3">
-
             <div className="col-md-6">
               <label
                 htmlFor="bankAccountHolderName"
@@ -736,19 +848,14 @@ function DeliveryPartnerRegister() {
                 id="bankAccountHolderName"
                 name="bankAccountHolderName"
                 className={inputClass}
-                value={
-                  formData.bankAccountHolderName
-                }
+                value={formData.bankAccountHolderName}
                 onChange={handleChange}
                 required
               />
             </div>
 
             <div className="col-md-6">
-              <label
-                htmlFor="bankName"
-                className="form-label"
-              >
+              <label htmlFor="bankName" className="form-label">
                 Bank Name *
               </label>
 
@@ -776,9 +883,7 @@ function DeliveryPartnerRegister() {
                 type="password"
                 inputMode="numeric"
                 className={inputClass}
-                value={
-                  formData.bankAccountNumber
-                }
+                value={formData.bankAccountNumber}
                 onChange={handleChange}
                 autoComplete="off"
                 maxLength={18}
@@ -800,9 +905,7 @@ function DeliveryPartnerRegister() {
                 type="password"
                 inputMode="numeric"
                 className={inputClass}
-                value={
-                  formData.confirmBankAccountNumber
-                }
+                value={formData.confirmBankAccountNumber}
                 onChange={handleChange}
                 autoComplete="off"
                 maxLength={18}
@@ -811,10 +914,7 @@ function DeliveryPartnerRegister() {
             </div>
 
             <div className="col-md-6">
-              <label
-                htmlFor="ifscCode"
-                className="form-label"
-              >
+              <label htmlFor="ifscCode" className="form-label">
                 IFSC Code *
               </label>
 
@@ -830,30 +930,21 @@ function DeliveryPartnerRegister() {
               />
 
               <small className="text-secondary">
-                Enter your 11-character bank IFSC
-                code.
+                Enter your 11-character bank IFSC code.
               </small>
             </div>
-
           </div>
 
           <hr className="my-4" />
 
           {/* UPI INFORMATION */}
-          <h5
-            className="fw-bold mb-3"
-            style={headingStyle}
-          >
+          <h5 className="fw-bold mb-3" style={headingStyle}>
             UPI Payment Information
           </h5>
 
           <div className="row g-3">
-
             <div className="col-md-6">
-              <label
-                htmlFor="upiId"
-                className="form-label"
-              >
+              <label htmlFor="upiId" className="form-label">
                 UPI ID
               </label>
 
@@ -869,16 +960,12 @@ function DeliveryPartnerRegister() {
               />
 
               <small className="text-secondary">
-                Optional if bank account details are
-                provided.
+                Optional if bank account details are provided.
               </small>
             </div>
 
             <div className="col-md-6">
-              <label
-                htmlFor="confirmUpiId"
-                className="form-label"
-              >
+              <label htmlFor="confirmUpiId" className="form-label">
                 Confirm UPI ID
               </label>
 
@@ -887,9 +974,7 @@ function DeliveryPartnerRegister() {
                 name="confirmUpiId"
                 type="text"
                 className={inputClass}
-                value={
-                  formData.confirmUpiId
-                }
+                value={formData.confirmUpiId}
                 onChange={handleChange}
                 placeholder="example@upi"
                 autoComplete="off"
@@ -899,26 +984,18 @@ function DeliveryPartnerRegister() {
                 Enter the same UPI ID again.
               </small>
             </div>
-
           </div>
 
           <hr className="my-4" />
 
           {/* PASSWORD */}
-          <h5
-            className="fw-bold mb-3"
-            style={headingStyle}
-          >
+          <h5 className="fw-bold mb-3" style={headingStyle}>
             Account Password
           </h5>
 
           <div className="row g-3">
-
             <div className="col-md-6">
-              <label
-                htmlFor="password"
-                className="form-label"
-              >
+              <label htmlFor="password" className="form-label">
                 Password *
               </label>
 
@@ -940,10 +1017,7 @@ function DeliveryPartnerRegister() {
             </div>
 
             <div className="col-md-6">
-              <label
-                htmlFor="confirmPassword"
-                className="form-label"
-              >
+              <label htmlFor="confirmPassword" className="form-label">
                 Confirm Password *
               </label>
 
@@ -952,29 +1026,21 @@ function DeliveryPartnerRegister() {
                 type="password"
                 name="confirmPassword"
                 className={inputClass}
-                value={
-                  formData.confirmPassword
-                }
+                value={formData.confirmPassword}
                 onChange={handleChange}
                 minLength={8}
                 autoComplete="new-password"
                 required
               />
             </div>
-
           </div>
 
           {/* APPROVAL MESSAGE */}
           <div className="alert alert-info mt-4 mb-0">
-            <strong>
-              Registration & Approval:
-            </strong>
+            <strong>Registration & Approval:</strong>
             <br />
-
-            Your registration will be reviewed by
-            the Food Xpress admin. You can log in
-            after your documents and details are
-            approved.
+            Your registration will be reviewed by the Food Xpress admin.
+            You can log in after your documents and details are approved.
           </div>
 
           {/* REGISTER BUTTON */}
@@ -987,10 +1053,12 @@ function DeliveryPartnerRegister() {
               border: "none",
               padding: "12px",
             }}
-            disabled={loading}
+            disabled={loading || !emailVerified}
           >
             {loading
               ? "Submitting Registration..."
+              : !emailVerified
+              ? "Verify Email to Register"
               : "Register as Delivery Partner"}
           </button>
 
@@ -999,13 +1067,10 @@ function DeliveryPartnerRegister() {
         {/* LOGIN LINK */}
         <p className="text-center mt-4 mb-0">
           Already registered?{" "}
-
           <Link
             to="/delivery/login"
             className="text-decoration-none fw-semibold"
-            style={{
-              color: "#641bc2",
-            }}
+            style={{ color: "#641bc2" }}
           >
             Login
           </Link>

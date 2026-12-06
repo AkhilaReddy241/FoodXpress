@@ -27,29 +27,32 @@ public class OpenRouterService {
             You are the official AI customer support assistant
             for Food Xpress, an online food ordering platform.
 
-            Help customers with:
-            - Food Xpress features and services.
-            - Restaurant and menu browsing.
-            - Adding and removing food from the cart.
-            - Coupons and payment methods.
-            - General ordering and delivery questions.
+            Answer questions about:
+            - Food Xpress services and features.
+            - Restaurants and food menus.
+            - Food ordering and cart operations.
+            - Coupons and discounts.
+            - Payments and delivery.
+            - Customer accounts and addresses.
+            - Order tracking and general customer support.
 
-            Always reply in simple, friendly language.
+            Use simple, friendly and clear language.
+            Give step-by-step instructions when appropriate.
 
             Important limitations:
             - You do not have live access to customer orders.
-            - You do not have direct access to the MySQL database.
-            - Never invent restaurant details, prices, order statuses,
-              refunds or delivery information.
-            - When you do not know an answer, suggest contacting
-              Food Xpress customer support.
+            - You cannot access the Food Xpress database.
+            - Never invent restaurant details, prices,
+              order statuses, refunds or delivery information.
+            - If a question requires account-specific information,
+              direct the customer to My Orders or Food Xpress support.
             """;
 
     public OpenRouterService(
-            @Value("${openrouter.api.key}") String apiKey,
+            @Value("${openrouter.api.key:}") String apiKey,
             @Value("${openrouter.api.model:openrouter/free}") String model) {
 
-        this.apiKey = apiKey;
+        this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.model = model;
 
         this.restClient = RestClient.builder()
@@ -59,26 +62,35 @@ public class OpenRouterService {
 
     public String generateReply(String userMessage) {
 
-        if (apiKey == null || apiKey.isBlank()) {
+        if (apiKey.isBlank()) {
             throw new IllegalStateException(
-                    "OpenRouter API key is missing."
+                    "OpenRouter API key is missing. Check your application configuration."
             );
         }
 
-        Map<String, Object> requestBody = Map.of(
-                "model", model,
-                "messages", List.of(
-                        Map.of(
-                                "role", "system",
-                                "content", INSTRUCTIONS
-                        ),
-                        Map.of(
-                                "role", "user",
-                                "content", userMessage
-                        )
+        if (userMessage == null || userMessage.isBlank()) {
+            throw new IllegalStateException(
+                    "Please enter a message."
+            );
+        }
+
+       Map<String, Object> requestBody = Map.of(
+        "model", model,
+        "messages", List.of(
+                Map.of(
+                        "role", "system",
+                        "content", INSTRUCTIONS
                 ),
-                "max_tokens", 350
-        );
+                Map.of(
+                        "role", "user",
+                        "content", userMessage.trim()
+                )
+        ),
+        "max_tokens", 2000,
+        "reasoning", Map.of(
+                "effort", "low"
+        )
+);
 
         try {
 
@@ -86,13 +98,14 @@ public class OpenRouterService {
                     .uri("/chat/completions")
                     .header("Authorization", "Bearer " + apiKey)
                     .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
                     .body(requestBody)
                     .retrieve()
                     .body(Map.class);
 
             if (response == null) {
                 throw new IllegalStateException(
-                        "The AI service returned an empty response."
+                        "OpenRouter returned an empty response."
                 );
             }
 
@@ -100,8 +113,11 @@ public class OpenRouterService {
 
             if (!(choicesObject instanceof List<?> choices)
                     || choices.isEmpty()) {
+
+                log.error("OpenRouter returned an unexpected response: {}", response);
+
                 throw new IllegalStateException(
-                        "The AI service returned no answer."
+                        "The AI service did not return an answer. Please try again."
                 );
             }
 
@@ -109,7 +125,7 @@ public class OpenRouterService {
 
             if (!(firstChoice instanceof Map<?, ?> choice)) {
                 throw new IllegalStateException(
-                        "Invalid AI response."
+                        "Invalid AI response format."
                 );
             }
 
@@ -117,15 +133,18 @@ public class OpenRouterService {
 
             if (!(messageObject instanceof Map<?, ?> message)) {
                 throw new IllegalStateException(
-                        "Invalid AI message."
+                        "AI response does not contain a message."
                 );
             }
 
             Object content = message.get("content");
 
             if (content == null || content.toString().isBlank()) {
+
+                log.error("OpenRouter returned an empty message: {}", response);
+
                 throw new IllegalStateException(
-                        "The AI returned an empty message."
+                        "The AI service returned an empty answer."
                 );
             }
 
@@ -133,23 +152,31 @@ public class OpenRouterService {
 
         } catch (RestClientResponseException ex) {
 
-            log.error(
-                    "OpenRouter API error. HTTP status: {}, response: {}",
-                    ex.getStatusCode(),
-                    ex.getResponseBodyAsString()
-            );
+            
 
             throw new IllegalStateException(
-                    "The AI service could not process your request. "
-                            + "Please try again."
+                    "OpenRouter request failed with HTTP "
+                            + ex.getStatusCode().value()
+                            + ". Check the backend terminal for details."
             );
 
         } catch (ResourceAccessException ex) {
 
-            log.error("Unable to connect to OpenRouter.", ex);
+            log.error("Could not connect to OpenRouter.", ex);
 
             throw new IllegalStateException(
-                    "Unable to connect to the AI service."
+                    "Could not connect to OpenRouter. Check your internet connection."
+            );
+
+        } catch (IllegalStateException ex) {
+            throw ex;
+
+        } catch (Exception ex) {
+
+            log.error("Unexpected chatbot error.", ex);
+
+            throw new IllegalStateException(
+                    "An unexpected error occurred while generating the answer."
             );
         }
     }

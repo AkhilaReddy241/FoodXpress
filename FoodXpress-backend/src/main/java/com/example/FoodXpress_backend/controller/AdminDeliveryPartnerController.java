@@ -1,7 +1,9 @@
+
 package com.example.FoodXpress_backend.controller;
 
 import com.example.FoodXpress_backend.entity.DeliveryPartner;
 import com.example.FoodXpress_backend.repository.DeliveryPartnerRepository;
+import com.example.FoodXpress_backend.service.EmailService;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -20,15 +22,33 @@ import java.util.Map;
 public class AdminDeliveryPartnerController {
 
     private final DeliveryPartnerRepository deliveryPartnerRepository;
+    private final EmailService emailService;
 
     public AdminDeliveryPartnerController(
-            DeliveryPartnerRepository deliveryPartnerRepository) {
+            DeliveryPartnerRepository deliveryPartnerRepository,
+            EmailService emailService) {
+
         this.deliveryPartnerRepository = deliveryPartnerRepository;
+        this.emailService = emailService;
     }
 
     // =========================================================
-    // GET PENDING DELIVERY PARTNERS
+    // GET ALL DELIVERY PARTNERS
     // =========================================================
+
+    @GetMapping
+    public ResponseEntity<?> getAllDeliveryPartners() {
+
+        List<DeliveryPartner> partners =
+                deliveryPartnerRepository.findAll();
+
+        return ResponseEntity.ok(toSafeList(partners));
+    }
+
+    // =========================================================
+    // GET PENDING APPLICATIONS
+    // =========================================================
+
     @GetMapping("/pending")
     public ResponseEntity<?> getPendingApplications() {
 
@@ -42,19 +62,9 @@ public class AdminDeliveryPartnerController {
     }
 
     // =========================================================
-    // GET ALL DELIVERY PARTNERS
+    // GET SINGLE DELIVERY PARTNER
     // =========================================================
-    @GetMapping
-    public ResponseEntity<?> getAllDeliveryPartners() {
 
-        return ResponseEntity.ok(
-                toSafeList(deliveryPartnerRepository.findAll())
-        );
-    }
-
-    // =========================================================
-    // GET SINGLE DELIVERY PARTNER DETAILS
-    // =========================================================
     @GetMapping("/{partnerId}")
     public ResponseEntity<?> getDeliveryPartnerDetails(
             @PathVariable Long partnerId) {
@@ -64,19 +74,19 @@ public class AdminDeliveryPartnerController {
                         .orElse(null);
 
         if (partner == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(Map.of(
-                            "message",
-                            "Delivery partner not found."
-                    ));
+            return error(
+                    HttpStatus.NOT_FOUND,
+                    "Delivery partner not found."
+            );
         }
 
         return ResponseEntity.ok(toSafeDetails(partner));
     }
 
     // =========================================================
-    // VIEW ID PROOF FILE
+    // VIEW ID PROOF
     // =========================================================
+
     @GetMapping("/{partnerId}/id-proof")
     public ResponseEntity<?> getIdProof(
             @PathVariable Long partnerId) {
@@ -86,53 +96,32 @@ public class AdminDeliveryPartnerController {
                         .orElse(null);
 
         if (partner == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(Map.of(
-                            "message",
-                            "Delivery partner not found."
-                    ));
-        }
-
-        if (partner.getIdProofData() == null ||
-                partner.getIdProofData().length == 0) {
-
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(Map.of(
-                            "message",
-                            "ID proof file not available."
-                    ));
-        }
-
-        String contentType = partner.getIdProofContentType();
-
-        if (contentType == null || contentType.isBlank()) {
-            contentType = MediaType.APPLICATION_OCTET_STREAM_VALUE;
-        }
-
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(
-                MediaType.parseMediaType(contentType)
-        );
-
-        if (partner.getIdProofFileName() != null) {
-            headers.set(
-                    HttpHeaders.CONTENT_DISPOSITION,
-                    "inline; filename=\"" +
-                            partner.getIdProofFileName() +
-                            "\""
+            return error(
+                    HttpStatus.NOT_FOUND,
+                    "Delivery partner not found."
             );
         }
 
-        return new ResponseEntity<>(
+        if (partner.getIdProofData() == null
+                || partner.getIdProofData().length == 0) {
+
+            return error(
+                    HttpStatus.NOT_FOUND,
+                    "ID proof file not available."
+            );
+        }
+
+        return fileResponse(
                 partner.getIdProofData(),
-                headers,
-                HttpStatus.OK
+                partner.getIdProofContentType(),
+                partner.getIdProofFileName()
         );
     }
 
     // =========================================================
-    // VIEW DRIVING LICENCE PROOF FILE
+    // VIEW DRIVING LICENCE PROOF
     // =========================================================
+
     @GetMapping("/{partnerId}/license-proof")
     public ResponseEntity<?> getLicenseProof(
             @PathVariable Long partnerId) {
@@ -142,53 +131,32 @@ public class AdminDeliveryPartnerController {
                         .orElse(null);
 
         if (partner == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(Map.of(
-                            "message",
-                            "Delivery partner not found."
-                    ));
-        }
-
-        if (partner.getLicenseProofData() == null ||
-                partner.getLicenseProofData().length == 0) {
-
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(Map.of(
-                            "message",
-                            "Driving licence proof file not available."
-                    ));
-        }
-
-        String contentType = partner.getLicenseProofContentType();
-
-        if (contentType == null || contentType.isBlank()) {
-            contentType = MediaType.APPLICATION_OCTET_STREAM_VALUE;
-        }
-
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(
-                MediaType.parseMediaType(contentType)
-        );
-
-        if (partner.getLicenseProofFileName() != null) {
-            headers.set(
-                    HttpHeaders.CONTENT_DISPOSITION,
-                    "inline; filename=\"" +
-                            partner.getLicenseProofFileName() +
-                            "\""
+            return error(
+                    HttpStatus.NOT_FOUND,
+                    "Delivery partner not found."
             );
         }
 
-        return new ResponseEntity<>(
+        if (partner.getLicenseProofData() == null
+                || partner.getLicenseProofData().length == 0) {
+
+            return error(
+                    HttpStatus.NOT_FOUND,
+                    "Driving licence proof file not available."
+            );
+        }
+
+        return fileResponse(
                 partner.getLicenseProofData(),
-                headers,
-                HttpStatus.OK
+                partner.getLicenseProofContentType(),
+                partner.getLicenseProofFileName()
         );
     }
 
     // =========================================================
     // APPROVE DELIVERY PARTNER
     // =========================================================
+
     @PatchMapping("/{partnerId}/approve")
     @Transactional
     public ResponseEntity<?> approvePartner(
@@ -199,160 +167,145 @@ public class AdminDeliveryPartnerController {
                         .orElse(null);
 
         if (partner == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(Map.of(
-                            "message",
-                            "Delivery partner not found."
-                    ));
+            return error(
+                    HttpStatus.NOT_FOUND,
+                    "Delivery partner not found."
+            );
+        }
+
+        if ("APPROVED".equalsIgnoreCase(partner.getApprovalStatus())) {
+            return error(
+                    HttpStatus.BAD_REQUEST,
+                    "This delivery partner is already approved."
+            );
         }
 
         partner.setApprovalStatus("APPROVED");
+        partner.setRejectionReason(null);
         partner.setActive(true);
         partner.setAvailable(false);
 
         deliveryPartnerRepository.save(partner);
 
-        return ResponseEntity.ok(
-                Map.of(
-                        "message",
-                        "Delivery partner approved successfully."
-                )
+        Map<String, Object> response = new HashMap<>();
+
+        response.put(
+                "message",
+                "Delivery partner approved successfully."
         );
+
+        response.put("id", partner.getId());
+        response.put("approvalStatus", partner.getApprovalStatus());
+        response.put("rejectionReason", null);
+        response.put("active", partner.isActive());
+        response.put("available", partner.isAvailable());
+
+        return ResponseEntity.ok(response);
     }
 
     // =========================================================
-    // REJECT DELIVERY PARTNER
+    // REJECT DELIVERY PARTNER WITH REASON + EMAIL
     // =========================================================
+
     @PatchMapping("/{partnerId}/reject")
     @Transactional
     public ResponseEntity<?> rejectPartner(
-            @PathVariable Long partnerId) {
+            @PathVariable Long partnerId,
+            @RequestBody(required = false) Map<String, String> request) {
 
         DeliveryPartner partner =
                 deliveryPartnerRepository.findById(partnerId)
                         .orElse(null);
 
         if (partner == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(Map.of(
-                            "message",
-                            "Delivery partner not found."
-                    ));
+            return error(
+                    HttpStatus.NOT_FOUND,
+                    "Delivery partner not found."
+            );
         }
 
+        // Get the rejection reason entered by admin.
+        String reason = request == null
+                ? null
+                : request.get("reason");
+
+        // Validate rejection reason.
+        if (reason == null || reason.isBlank()) {
+            return error(
+                    HttpStatus.BAD_REQUEST,
+                    "Please provide a rejection reason."
+            );
+        }
+
+        reason = reason.trim();
+
+        if (reason.length() > 1000) {
+            return error(
+                    HttpStatus.BAD_REQUEST,
+                    "Rejection reason cannot exceed 1000 characters."
+            );
+        }
+
+        if ("REJECTED".equalsIgnoreCase(partner.getApprovalStatus())) {
+            return error(
+                    HttpStatus.BAD_REQUEST,
+                    "This delivery partner application is already rejected."
+            );
+        }
+
+        // Update application status.
         partner.setApprovalStatus("REJECTED");
+        partner.setRejectionReason(reason);
         partner.setActive(false);
         partner.setAvailable(false);
 
         deliveryPartnerRepository.save(partner);
 
-        return ResponseEntity.ok(
-                Map.of(
-                        "message",
-                        "Delivery partner rejected successfully."
-                )
+        // Send rejection email to the registered email address.
+        emailService.sendDeliveryPartnerRejectionEmail(
+                partner.getFullName(),
+                partner.getEmail(),
+                reason
         );
+
+        Map<String, Object> response = new HashMap<>();
+
+        response.put(
+                "message",
+                "Delivery partner rejected successfully. Rejection email sent."
+        );
+
+        response.put("id", partner.getId());
+        response.put("fullName", partner.getFullName());
+        response.put("email", partner.getEmail());
+        response.put("approvalStatus", partner.getApprovalStatus());
+        response.put("rejectionReason", partner.getRejectionReason());
+        response.put("active", partner.isActive());
+        response.put("available", partner.isAvailable());
+
+        return ResponseEntity.ok(response);
     }
 
     // =========================================================
     // SAFE LIST RESPONSE
     // =========================================================
+
     private List<Map<String, Object>> toSafeList(
             List<DeliveryPartner> partners) {
 
         List<Map<String, Object>> result = new ArrayList<>();
 
         for (DeliveryPartner partner : partners) {
-
-            Map<String, Object> item = new HashMap<>();
-
-            item.put("id", partner.getId());
-            item.put("fullName", partner.getFullName());
-            item.put("email", partner.getEmail());
-            item.put("phone", partner.getPhone());
-            item.put("address", partner.getAddress());
-
-            item.put("idProofType", partner.getIdProofType());
-            item.put("idProofNumber", partner.getIdProofNumber());
-
-            item.put(
-                    "idProofUploaded",
-                    partner.getIdProofData() != null &&
-                            partner.getIdProofData().length > 0
-            );
-
-            item.put(
-                    "idProofFileName",
-                    partner.getIdProofFileName()
-            );
-
-            item.put(
-                    "idProofContentType",
-                    partner.getIdProofContentType()
-            );
-
-            item.put("vehicleType", partner.getVehicleType());
-            item.put("vehicleNumber", partner.getVehicleNumber());
-
-            item.put("licenseNumber", partner.getLicenseNumber());
-
-            item.put(
-                    "licenseProofUploaded",
-                    partner.getLicenseProofData() != null &&
-                            partner.getLicenseProofData().length > 0
-            );
-
-            item.put(
-                    "licenseProofFileName",
-                    partner.getLicenseProofFileName()
-            );
-
-            item.put(
-                    "licenseProofContentType",
-                    partner.getLicenseProofContentType()
-            );
-
-            item.put(
-                    "bankAccountHolderName",
-                    partner.getBankAccountHolderName()
-            );
-
-            item.put(
-                    "bankName",
-                    partner.getBankName()
-            );
-
-            item.put(
-                    "bankAccountNumber",
-                    maskBankAccountNumber(
-                          partner.getEncryptedBankAccountNumber()
-                    )
-            );
-
-            item.put(
-                    "ifscCode",
-                    partner.getIfscCode()
-            );
-
-            item.put("upiId", partner.getUpiId());
-
-            item.put(
-                    "approvalStatus",
-                    partner.getApprovalStatus()
-            );
-
-            item.put("active", partner.isActive());
-            item.put("available", partner.isAvailable());
-
-            result.add(item);
+            result.add(toSafeDetails(partner));
         }
 
         return result;
     }
 
     // =========================================================
-    // SAFE SINGLE-PARTNER DETAILS RESPONSE
+    // SAFE DETAILS RESPONSE
     // =========================================================
+
     private Map<String, Object> toSafeDetails(
             DeliveryPartner partner) {
 
@@ -360,43 +313,30 @@ public class AdminDeliveryPartnerController {
 
         item.put("id", partner.getId());
 
-        // Personal
         item.put("fullName", partner.getFullName());
         item.put("email", partner.getEmail());
         item.put("phone", partner.getPhone());
         item.put("address", partner.getAddress());
 
-        // Identity
         item.put("idProofType", partner.getIdProofType());
         item.put("idProofNumber", partner.getIdProofNumber());
 
         item.put(
                 "idProofUploaded",
-                partner.getIdProofData() != null &&
-                        partner.getIdProofData().length > 0
+                hasFile(partner.getIdProofData())
         );
 
-        item.put(
-                "idProofFileName",
-                partner.getIdProofFileName()
-        );
+        item.put("idProofFileName", partner.getIdProofFileName());
+        item.put("idProofContentType", partner.getIdProofContentType());
 
-        item.put(
-                "idProofContentType",
-                partner.getIdProofContentType()
-        );
-
-        // Vehicle
         item.put("vehicleType", partner.getVehicleType());
         item.put("vehicleNumber", partner.getVehicleNumber());
 
-        // Licence
         item.put("licenseNumber", partner.getLicenseNumber());
 
         item.put(
                 "licenseProofUploaded",
-                partner.getLicenseProofData() != null &&
-                        partner.getLicenseProofData().length > 0
+                hasFile(partner.getLicenseProofData())
         );
 
         item.put(
@@ -409,17 +349,14 @@ public class AdminDeliveryPartnerController {
                 partner.getLicenseProofContentType()
         );
 
-        // Bank
         item.put(
                 "bankAccountHolderName",
                 partner.getBankAccountHolderName()
         );
 
-        item.put(
-                "bankName",
-                partner.getBankName()
-        );
+        item.put("bankName", partner.getBankName());
 
+        // Return masked bank account value only.
         item.put(
                 "bankAccountNumber",
                 maskBankAccountNumber(
@@ -427,19 +364,13 @@ public class AdminDeliveryPartnerController {
                 )
         );
 
-        item.put(
-                "ifscCode",
-                partner.getIfscCode()
-        );
-
-        // UPI
+        item.put("ifscCode", partner.getIfscCode());
         item.put("upiId", partner.getUpiId());
 
-        // Approval
-        item.put(
-                "approvalStatus",
-                partner.getApprovalStatus()
-        );
+        item.put("approvalStatus", partner.getApprovalStatus());
+
+        // Include rejection reason in admin details.
+        item.put("rejectionReason", partner.getRejectionReason());
 
         item.put("active", partner.isActive());
         item.put("available", partner.isAvailable());
@@ -448,8 +379,53 @@ public class AdminDeliveryPartnerController {
     }
 
     // =========================================================
+    // CHECK UPLOADED FILE
+    // =========================================================
+
+    private boolean hasFile(byte[] data) {
+        return data != null && data.length > 0;
+    }
+
+    // =========================================================
+    // RETURN UPLOADED DOCUMENT
+    // =========================================================
+
+    private ResponseEntity<byte[]> fileResponse(
+            byte[] data,
+            String contentType,
+            String fileName) {
+
+        MediaType mediaType = MediaType.APPLICATION_OCTET_STREAM;
+
+        if (contentType != null && !contentType.isBlank()) {
+            try {
+                mediaType = MediaType.parseMediaType(contentType);
+            } catch (Exception ignored) {
+                mediaType = MediaType.APPLICATION_OCTET_STREAM;
+            }
+        }
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(mediaType);
+
+        if (fileName != null && !fileName.isBlank()) {
+            headers.setContentDispositionFormData(
+                    "inline",
+                    fileName
+            );
+        }
+
+        return new ResponseEntity<>(
+                data,
+                headers,
+                HttpStatus.OK
+        );
+    }
+
+    // =========================================================
     // MASK BANK ACCOUNT NUMBER
     // =========================================================
+
     private String maskBankAccountNumber(String accountNumber) {
 
         if (accountNumber == null || accountNumber.isBlank()) {
@@ -459,15 +435,22 @@ public class AdminDeliveryPartnerController {
         String value = accountNumber.trim();
 
         if (value.length() <= 4) {
-            return "****" + value;
+            return "****";
         }
 
-        int visibleDigits = 4;
-        int maskedLength = value.length() - visibleDigits;
+        return "*".repeat(value.length() - 4)
+                + value.substring(value.length() - 4);
+    }
 
-        return "*".repeat(maskedLength)
-                + value.substring(
-                        value.length() - visibleDigits
-                );
+    // =========================================================
+    // COMMON ERROR RESPONSE
+    // =========================================================
+
+    private ResponseEntity<Map<String, String>> error(
+            HttpStatus status,
+            String message) {
+
+        return ResponseEntity.status(status)
+                .body(Map.of("message", message));
     }
 }

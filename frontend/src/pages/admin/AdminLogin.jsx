@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -9,14 +10,146 @@ function AdminLogin() {
   const navigate = useNavigate();
 
   const [email, setEmail] = useState("");
+  const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
+
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpVerified, setOtpVerified] = useState(false);
+
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  const handleEmailChange = (e) => {
+    setEmail(e.target.value);
+
+    // Changing the email requires a new OTP verification.
+    setOtp("");
+    setPassword("");
+    setOtpSent(false);
+    setOtpVerified(false);
+    setError("");
+    setSuccess("");
+  };
+
+  const handleSendOtp = async () => {
+    const normalizedEmail = email.trim().toLowerCase();
+
+    setError("");
+    setSuccess("");
+
+    if (!normalizedEmail) {
+      setError("Please enter your admin email address.");
+      return;
+    }
+
+    setSendingOtp(true);
+
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/admin/login/send-otp`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email: normalizedEmail,
+          }),
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to send OTP.");
+      }
+
+      setEmail(normalizedEmail);
+      setOtp("");
+      setPassword("");
+      setOtpSent(true);
+      setOtpVerified(false);
+
+      setSuccess(
+        data.message || "OTP sent successfully. Please check your email."
+      );
+    } catch (err) {
+      setError(err.message || "Unable to send OTP. Please try again.");
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    const normalizedEmail = email.trim().toLowerCase();
+
+    setError("");
+    setSuccess("");
+
+    if (!/^\d{6}$/.test(otp)) {
+      setError("Please enter a valid six-digit OTP.");
+      return;
+    }
+
+    setVerifyingOtp(true);
+
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/admin/login/verify-otp`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email: normalizedEmail,
+            otp: otp.trim(),
+          }),
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(data.message || "Invalid or expired OTP.");
+      }
+
+      setOtpVerified(true);
+      setPassword("");
+      setError("");
+
+      setSuccess(
+        data.message || "Email verified successfully. You can now enter your password."
+      );
+    } catch (err) {
+      setError(err.message || "OTP verification failed.");
+    } finally {
+      setVerifyingOtp(false);
+    }
+  };
 
   const handleLogin = async (e) => {
     e.preventDefault();
 
     setError("");
+    setSuccess("");
+
+    // Frontend protection. Backend also checks the verified OTP.
+    if (!otpVerified) {
+      setError("Please verify your email OTP before logging in.");
+      return;
+    }
+
+    if (!password) {
+      setError("Please enter your password.");
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -26,7 +159,7 @@ function AdminLogin() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          email: email.trim(),
+          email: email.trim().toLowerCase(),
           password,
         }),
       });
@@ -45,7 +178,7 @@ function AdminLogin() {
 
       localStorage.setItem("adminToken", token);
       localStorage.setItem("adminName", data.name || "Admin");
-      localStorage.setItem("adminEmail", email.trim());
+      localStorage.setItem("adminEmail", email.trim().toLowerCase());
 
       navigate("/admin/dashboard", { replace: true });
     } catch (err) {
@@ -138,17 +271,18 @@ function AdminLogin() {
       >
         <div className="text-center mb-4">
           <h2 style={{ color: "#641bc2", fontWeight: "700" }}>
-           ♨ Food Xpress
+            ♨ Food Xpress
           </h2>
 
           <h4 className="mt-3">Admin Login</h4>
 
           <p className="text-muted">
-            Sign in to manage Food Xpress
+            Sign in securely to manage Food Xpress
           </p>
         </div>
 
         <form onSubmit={handleLogin}>
+          {/* Email */}
           <div className="mb-3">
             <label className="form-label">Email Address</label>
 
@@ -157,25 +291,192 @@ function AdminLogin() {
               className="form-control"
               placeholder="Enter admin email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={handleEmailChange}
+              disabled={sendingOtp || verifyingOtp || loading}
               required
             />
           </div>
 
-          <div className="mb-2">
-            <label className="form-label">Password</label>
+          {/* Send OTP */}
+          {!otpVerified && (
+            <button
+              type="button"
+              className="btn w-100 text-white mb-3"
+              onClick={handleSendOtp}
+              disabled={sendingOtp || verifyingOtp || loading}
+              style={{
+                background: "#641bc2",
+                padding: "11px",
+                fontWeight: "600",
+              }}
+            >
+              {sendingOtp
+                ? "Sending OTP..."
+                : otpSent
+                  ? "Resend OTP"
+                  : "Send OTP"}
+            </button>
+          )}
 
-            <input
-              type="password"
-              className="form-control"
-              placeholder="Enter password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </div>
+          {/* OTP */}
+          {otpSent && !otpVerified && (
+            <>
+              <div className="mb-3">
+                <label className="form-label">Six-Digit OTP</label>
 
-          <div className="text-end mb-3">
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="Enter OTP received by email"
+                  value={otp}
+                  onChange={(e) =>
+                    setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+                  }
+                  inputMode="numeric"
+                  maxLength={6}
+                  autoComplete="one-time-code"
+                  required
+                />
+              </div>
+
+              <button
+                type="button"
+                className="btn w-100 text-white mb-3"
+                onClick={handleVerifyOtp}
+                disabled={verifyingOtp || otp.length !== 6}
+                style={{
+                  background: "#351078",
+                  padding: "11px",
+                  fontWeight: "600",
+                }}
+              >
+                {verifyingOtp ? "Verifying OTP..." : "Verify OTP"}
+              </button>
+            </>
+          )}
+
+          {/* Password appears only after OTP verification */}
+          {otpVerified && (
+            <>
+              <div className="alert alert-success" role="status">
+                <strong>Email verified!</strong> Enter your password to continue.
+              </div>
+
+              <div className="mb-2">
+                <label className="form-label">Password</label>
+
+                <div style={{ position: "relative" }}>
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    className="form-control"
+                    placeholder="Enter password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    autoComplete="current-password"
+                    style={{ paddingRight: "48px" }}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={
+                      showPassword ? "Hide password" : "Show password"
+                    }
+                    title={showPassword ? "Hide password" : "Show password"}
+                    style={{
+                      position: "absolute",
+                      right: "12px",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      border: "none",
+                      background: "transparent",
+                      color: "#641bc2",
+                      padding: "3px",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    {showPassword ? (
+                      <svg
+                        width="23"
+                        height="23"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M3 3l18 18" />
+                        <path d="M10.6 10.6a2 2 0 002.8 2.8" />
+                        <path d="M9.9 5.2A10.8 10.8 0 0112 5c5.5 0 9 7 9 7a16 16 0 01-3.1 3.9" />
+                        <path d="M6.2 6.2C3.7 7.8 2 12 2 12s3.5 7 10 7c1 0 2-.2 2.9-.5" />
+                      </svg>
+                    ) : (
+                      <svg
+                        width="23"
+                        height="23"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
+                        <circle cx="12" cy="12" r="3" />
+                      </svg>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="text-end mb-3">
+                <Link
+                  to="/admin/forgot-password"
+                  style={{
+                    color: "#641bc2",
+                    fontSize: "14px",
+                    fontWeight: "600",
+                    textDecoration: "none",
+                  }}
+                >
+                  Forgot Password?
+                </Link>
+              </div>
+
+              <button
+                type="submit"
+                className="btn w-100 text-white"
+                disabled={loading || !password}
+                style={{
+                  background: "#641bc2",
+                  padding: "11px",
+                  fontWeight: "600",
+                }}
+              >
+                {loading ? "Logging in..." : "Login"}
+              </button>
+            </>
+          )}
+
+          {/* Messages */}
+          {error && (
+            <div className="alert alert-danger mt-3" role="alert">
+              {error}
+            </div>
+          )}
+
+          {success && (
+            <div className="alert alert-success mt-3" role="status">
+              {success}
+            </div>
+          )}
+
+          <div className="text-center mt-3">
             <Link
               to="/admin/forgot-password"
               style={{
@@ -188,25 +489,6 @@ function AdminLogin() {
               Forgot Password?
             </Link>
           </div>
-
-          {error && (
-            <div className="alert alert-danger" role="alert">
-              {error}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            className="btn w-100 text-white"
-            disabled={loading}
-            style={{
-              background: "#641bc2",
-              padding: "11px",
-              fontWeight: "600",
-            }}
-          >
-            {loading ? "Logging in..." : "Login"}
-          </button>
         </form>
       </div>
     </div>

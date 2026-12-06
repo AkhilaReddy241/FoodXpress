@@ -16,18 +16,35 @@ public class FoodImageWebConfig implements WebMvcConfigurer {
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
 
-        Path imageDirectory = Path.of(uploadDirectory)
+        Path uploadPath = Path.of(uploadDirectory)
                 .toAbsolutePath()
-                .normalize()
-                .resolve("food-images");
+                .normalize();
 
-        String resourceLocation = imageDirectory.toUri().toString();
+        // Existing food images - preserved
+        Path foodImageDirectory = uploadPath.resolve("food-images");
 
-        if (!resourceLocation.endsWith("/")) {
-            resourceLocation += "/";
+        String foodImageLocation =
+                foodImageDirectory.toUri().toString();
+
+        if (!foodImageLocation.endsWith("/")) {
+            foodImageLocation += "/";
         }
 
         registry.addResourceHandler("/uploads/food-images/**")
-                .addResourceLocations(resourceLocation);
+                .addResourceLocations(foodImageLocation);
+
+        // Restaurant photos - new public mapping
+        Path restaurantImageDirectory =
+                uploadPath.resolve("restaurants");
+
+        String restaurantImageLocation =
+                restaurantImageDirectory.toUri().toString();
+
+        if (!restaurantImageLocation.endsWith("/")) {
+            restaurantImageLocation += "/";
+        }
+
+        registry.addResourceHandler("/uploads/restaurants/**")
+                .addResourceLocations(restaurantImageLocation);
     }
 }

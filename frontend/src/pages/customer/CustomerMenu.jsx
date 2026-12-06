@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 const API_BASE_URL = import.meta.env.DEV
@@ -24,35 +24,6 @@ function getImageUrl(url) {
   return `${API_BASE_URL}${url.startsWith("/") ? "" : "/"}${url}`;
 }
 
-// Get total quantity from the cart response.
-function getCartQuantity(data) {
-  if (!data) return 0;
-
-  if (typeof data.totalQuantity === "number") {
-    return data.totalQuantity;
-  }
-
-  if (typeof data.totalItems === "number") {
-    return data.totalItems;
-  }
-
-  const items = Array.isArray(data)
-    ? data
-    : data.items ||
-      data.cartItems ||
-      data.cart?.items ||
-      data.data?.items ||
-      [];
-
-  if (!Array.isArray(items)) return 0;
-
-  return items.reduce(
-    (total, item) =>
-      total + Number(item.quantity ?? item.count ?? 0),
-    0
-  );
-}
-
 function CustomerMenu() {
   const { restaurantId } = useParams();
   const navigate = useNavigate();
@@ -63,14 +34,8 @@ function CustomerMenu() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [foodType, setFoodType] = useState("ALL");
-  const [message, setMessage] = useState("");
-  const [messageType, setMessageType] = useState("success");
-  const [addingItemId, setAddingItemId] = useState(null);
 
-  // Cart quantity badge
-  const [cartCount, setCartCount] = useState(0);
-
-  // Load restaurant and menu data.
+  // Load restaurant details and food menu.
   useEffect(() => {
     const controller = new AbortController();
 
@@ -90,44 +55,27 @@ function CustomerMenu() {
         ]);
 
         if (!restaurantResponse.ok || !menuResponse.ok) {
-          throw new Error(
-            `Unable to load restaurant menu. Restaurants: ${restaurantResponse.status}, menu: ${menuResponse.status}.`
-          );
+          throw new Error("Unable to load restaurant menu.");
         }
 
         const restaurants = await restaurantResponse.json();
         const menu = await menuResponse.json();
-
-        if (!Array.isArray(restaurants)) {
-          throw new Error(
-            "The restaurants API returned an unexpected response."
-          );
-        }
-
-        if (!Array.isArray(menu)) {
-          throw new Error(
-            "The menu API did not return a list of food items."
-          );
-        }
 
         const selectedRestaurant = restaurants.find(
           (item) => String(item.id) === String(restaurantId)
         );
 
         if (!selectedRestaurant) {
-          throw new Error(
-            `Restaurant #${restaurantId} was not found in the restaurant list.`
-          );
+          throw new Error("Restaurant not found.");
         }
 
         if (controller.signal.aborted) return;
 
         setRestaurant(selectedRestaurant);
-        setFoodItems(menu);
+        setFoodItems(Array.isArray(menu) ? menu : []);
       } catch (err) {
         if (err.name !== "AbortError") {
           console.error("Menu API error:", err);
-
           setError(
             err.message ||
               "Unable to load menu. Please check whether the backend is running."
@@ -145,52 +93,19 @@ function CustomerMenu() {
     return () => controller.abort();
   }, [restaurantId]);
 
-  // Refresh the logged-in customer's cart quantity.
-  const refreshCartCount = useCallback(async () => {
-    const token = sessionStorage.getItem("customerToken");
+  // Open the selected food's details page.
+  const openFoodDetails = (item) => {
+    const foodItemId = item.id ?? item.foodItemId;
 
-    if (!token) {
-      setCartCount(0);
+    if (!foodItemId) {
+      console.error("Food item ID is missing:", item);
       return;
     }
 
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/cart`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/json",
-        },
-      });
+    navigate(`/customer/food/${restaurantId}/${foodItemId}`);
+  };
 
-      if (!response.ok) {
-        console.error("Cart count request failed:", response.status);
-        return;
-      }
-
-      const data = await response.json();
-      setCartCount(getCartQuantity(data));
-    } catch (err) {
-      console.error("Unable to refresh cart count:", err);
-    }
-  }, []);
-
-  // Refresh on page load, focus, and cart updates.
-  useEffect(() => {
-    refreshCartCount();
-
-    const handleCartUpdate = () => refreshCartCount();
-    const handleFocus = () => refreshCartCount();
-
-    window.addEventListener("cartUpdated", handleCartUpdate);
-    window.addEventListener("focus", handleFocus);
-
-    return () => {
-      window.removeEventListener("cartUpdated", handleCartUpdate);
-      window.removeEventListener("focus", handleFocus);
-    };
-  }, [refreshCartCount]);
-
-  // Search and filter menu items.
+  // Search and food-type filtering.
   const filteredItems = foodItems.filter((item) => {
     const query = search.trim().toLowerCase();
 
@@ -211,107 +126,9 @@ function CustomerMenu() {
     return matchesSearch && matchesFoodType;
   });
 
+  // Click an active filter again to switch it off.
   const toggleFoodType = (type) => {
-    setFoodType((current) => (current === type ? "ALL" : type));
-  };
-
-  // Add an item using the customer's JWT.
-  const addToCart = async (item) => {
-    setMessage("");
-    setError("");
-
-    const token = sessionStorage.getItem("customerToken");
-    const isLoggedIn =
-      sessionStorage.getItem("customerLoggedIn") === "true";
-
-    if (!isLoggedIn || !token) {
-      navigate("/customer/login", {
-        state: { from: `/customer/restaurants/${restaurantId}/menu` },
-      });
-
-      return;
-    }
-
-    const foodItemId = item.id ?? item.foodItemId;
-
-    if (foodItemId == null) {
-      setMessageType("danger");
-      setMessage("Unable to add this item because its food ID is missing.");
-      return;
-    }
-
-    setAddingItemId(foodItemId);
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/cart/items`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          foodItemId,
-          quantity: 1,
-        }),
-      });
-
-      const responseText = await response.text();
-
-      let responseData = {};
-
-      if (responseText) {
-        try {
-          responseData = JSON.parse(responseText);
-        } catch {
-          responseData = { message: responseText };
-        }
-      }
-
-      if (response.status === 401) {
-        sessionStorage.removeItem("customerToken");
-        sessionStorage.removeItem("customerLoggedIn");
-        sessionStorage.removeItem("customerName");
-        sessionStorage.removeItem("customerEmail");
-
-        navigate("/customer/login", {
-          state: { from: `/customer/restaurants/${restaurantId}/menu` },
-        });
-
-        return;
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          responseData.message ||
-            responseData.detail ||
-            responseData.error ||
-            `Unable to add food to cart (${response.status}).`
-        );
-      }
-
-      setMessageType("success");
-      setMessage(`${item.name} added to your cart successfully!`);
-
-      // Notify CustomerHome and refresh this page's cart count.
-      window.dispatchEvent(new Event("cartUpdated"));
-      await refreshCartCount();
-
-    } catch (err) {
-      console.error("Add to cart error:", err);
-
-      setMessageType("danger");
-
-      if (err instanceof TypeError) {
-        setMessage(
-          "Cannot connect to the cart API. Check that Spring Boot is running on port 8080 and that backend CORS allows http://localhost:5173."
-        );
-      } else {
-        setMessage(err.message || "Unable to add food to cart.");
-      }
-    } finally {
-      setAddingItemId(null);
-    }
+    setFoodType((current) => current === type ? "ALL" : type);
   };
 
   const clearFilters = () => {
@@ -320,140 +137,10 @@ function CustomerMenu() {
   };
 
   return (
-    <div className="min-vh-100 bg-light customer-menu-page">
-
-      {/* RESPONSIVE CSS ONLY - ORIGINAL DESIGN PRESERVED */}
-      <style>{`
-        .customer-menu-page {
-          width: 100%;
-          max-width: 100%;
-          overflow-x: hidden;
-        }
-
-        .customer-menu-navbar .container-fluid {
-          flex-wrap: wrap;
-          gap: 8px;
-        }
-
-        .customer-menu-navbar .navbar-brand {
-          min-width: 0;
-          margin-right: 0;
-        }
-
-        .customer-menu-navbar .navbar-brand span {
-          white-space: nowrap;
-        }
-
-        .customer-menu-navbar .customer-menu-nav-buttons {
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          gap: 8px;
-        }
-
-        .customer-menu-page .customer-menu-main {
-          min-width: 0;
-        }
-
-        .customer-menu-page .customer-menu-search-group {
-          width: 100%;
-          min-width: 0;
-        }
-
-        .customer-menu-page .customer-menu-search-group .form-control {
-          min-width: 0;
-        }
-
-        .customer-menu-page .customer-food-actions {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 8px;
-          width: 100%;
-        }
-
-        .customer-menu-page .customer-food-actions > button {
-          flex: 1 1 auto;
-        }
-
-        .customer-menu-page .customer-menu-card-image {
-          width: 100%;
-          height: 185px;
-          object-fit: cover;
-        }
-
-        @media (max-width: 575.98px) {
-          .customer-menu-navbar .navbar-brand span {
-            font-size: 19px !important;
-          }
-
-          .customer-menu-navbar .customer-menu-nav-buttons {
-            gap: 6px;
-          }
-
-          .customer-menu-navbar .customer-menu-nav-buttons .btn {
-            padding: 6px 10px;
-            font-size: 12px;
-            white-space: nowrap;
-          }
-
-          .customer-menu-page .customer-menu-main {
-            padding-left: 12px;
-            padding-right: 12px;
-            padding-top: 20px !important;
-            padding-bottom: 24px !important;
-          }
-
-          .customer-menu-page .customer-menu-restaurant-details {
-            padding: 20px !important;
-          }
-
-          .customer-menu-page .customer-menu-search-group {
-            flex: 1 1 100% !important;
-            max-width: 100% !important;
-            min-width: 0 !important;
-          }
-
-          .customer-menu-page .customer-menu-food-card .card-body {
-            padding: 12px !important;
-          }
-
-          .customer-menu-page .customer-menu-card-image {
-            height: 165px;
-          }
-
-          .customer-menu-page .customer-menu-add-button {
-            padding: 6px 12px;
-            white-space: nowrap;
-          }
-        }
-
-        @media (min-width: 576px) and (max-width: 767.98px) {
-          .customer-menu-page .customer-menu-card-image {
-            height: 175px;
-          }
-        }
-
-        @media (min-width: 768px) and (max-width: 991.98px) {
-          .customer-menu-page .customer-menu-card-image {
-            height: 180px;
-          }
-        }
-
-        @media (max-width: 400px) {
-          .customer-menu-navbar .navbar-brand span {
-            font-size: 17px !important;
-          }
-
-          .customer-menu-navbar .customer-menu-nav-buttons .btn {
-            padding: 5px 8px;
-            font-size: 11px;
-          }
-        }
-      `}</style>
-
+    <div className="min-vh-100 bg-light">
       {/* NAVBAR */}
       <nav
-        className="navbar navbar-dark customer-menu-navbar"
+        className="navbar navbar-dark"
         style={{
           background: "linear-gradient(100deg, #51208f, #381071)",
         }}
@@ -463,12 +150,14 @@ function CustomerMenu() {
             to="/customer/home"
             className="navbar-brand d-flex align-items-center gap-2"
           >
+           
+
             <span className="fw-bold fs-4">
-              ♨Food <span style={{ color: "#d9a2ff" }}>Xpress</span>
+              ♨ Food <span style={{ color: "#d9a2ff" }}>Xpress</span>
             </span>
           </Link>
 
-          <div className="d-flex gap-2 customer-menu-nav-buttons">
+          <div className="d-flex gap-2">
             <Link
               to="/customer/home"
               className="btn btn-outline-light rounded-pill"
@@ -478,23 +167,17 @@ function CustomerMenu() {
 
             <button
               type="button"
-              className="btn btn-light rounded-pill position-relative"
+              className="btn btn-light rounded-pill"
               style={{ color: PURPLE }}
               onClick={() => navigate("/customer/cart")}
             >
               🛒 Cart
-
-              {cartCount > 0 && (
-                <span className="badge rounded-pill bg-danger ms-1">
-                  {cartCount}
-                </span>
-              )}
             </button>
           </div>
         </div>
       </nav>
 
-      <main className="container py-4 py-lg-5 customer-menu-main">
+      <main className="container py-4 py-lg-5">
         {/* RESTAURANT DETAILS */}
         {restaurant && (
           <section
@@ -503,7 +186,7 @@ function CustomerMenu() {
               background: "linear-gradient(110deg, #f4e9ff, #e8d4ff)",
             }}
           >
-            <div className="card-body p-4 p-lg-5 customer-menu-restaurant-details">
+            <div className="card-body p-4 p-lg-5">
               <span
                 className="badge rounded-pill mb-3 px-3 py-2"
                 style={{ backgroundColor: PURPLE }}
@@ -512,7 +195,7 @@ function CustomerMenu() {
               </span>
 
               <div className="row align-items-center g-3">
-                <div className="col-12 col-md-8">
+                <div className="col-md-8">
                   <h1 className="fw-bold" style={{ color: DARK }}>
                     {restaurant.name}
                   </h1>
@@ -539,8 +222,12 @@ function CustomerMenu() {
                   </div>
                 </div>
 
-                <div className="col-12 col-md-4 text-center text-md-end">
-                  <span className="display-3" role="img" aria-label="Food">
+                <div className="col-md-4 text-md-end">
+                  <span
+                    className="display-3"
+                    role="img"
+                    aria-label="Food"
+                  >
                     🍽️
                   </span>
                 </div>
@@ -549,7 +236,7 @@ function CustomerMenu() {
           </section>
         )}
 
-        {/* MENU HEADING, SEARCH AND FILTERS */}
+        {/* MENU TITLE, SEARCH AND FILTERS */}
         <div className="row align-items-center g-3 mb-4">
           <div className="col-12 col-xl-4">
             <h2 className="fw-bold mb-1" style={{ color: DARK }}>
@@ -563,15 +250,18 @@ function CustomerMenu() {
 
           <div className="col-12 col-xl-8">
             <div className="d-flex flex-wrap justify-content-xl-end align-items-center gap-2">
+              {/* SEARCH */}
               <div
-                className="input-group customer-menu-search-group"
+                className="input-group"
                 style={{
                   flex: "1 1 220px",
                   maxWidth: 350,
                   minWidth: 200,
                 }}
               >
-                <span className="input-group-text bg-white">🔎</span>
+                <span className="input-group-text bg-white">
+                  🔎
+                </span>
 
                 <input
                   type="search"
@@ -583,120 +273,73 @@ function CustomerMenu() {
                 />
               </div>
 
-              <div className="customer-food-actions">
-                <button
-                  type="button"
-                  aria-pressed={foodType === "ALL"}
-                  onClick={() => setFoodType("ALL")}
-                  className="btn rounded-3 px-3"
-                  style={{
-                    minHeight: 42,
-                    backgroundColor:
-                      foodType === "ALL" ? PURPLE : "#ffffff",
-                    color: foodType === "ALL" ? "#ffffff" : DARK,
-                    border: `1px solid ${
-                      foodType === "ALL" ? PURPLE : "#ced4da"
-                    }`,
-                  }}
-                >
-                  All Food
-                </button>
+              {/* ALL FOOD */}
+              <button
+                type="button"
+                aria-pressed={foodType === "ALL"}
+                onClick={() => setFoodType("ALL")}
+                className="btn rounded-3 px-3"
+                style={{
+                  minHeight: 42,
+                  backgroundColor:
+                    foodType === "ALL" ? PURPLE : "#ffffff",
+                  color: foodType === "ALL" ? "#ffffff" : DARK,
+                  border: `1px solid ${
+                    foodType === "ALL" ? PURPLE : "#ced4da"
+                  }`,
+                }}
+              >
+                All Food
+              </button>
 
-                <button
-                  type="button"
-                  aria-pressed={foodType === "VEG"}
-                  onClick={() => toggleFoodType("VEG")}
-                  className="btn rounded-3 px-3 d-inline-flex align-items-center justify-content-center gap-2"
-                  style={{
-                    minHeight: 42,
-                    backgroundColor:
-                      foodType === "VEG" ? "#198754" : "#ffffff",
-                    color: foodType === "VEG" ? "#ffffff" : "#198754",
-                    border: `1px solid ${
-                      foodType === "VEG" ? "#198754" : "#a8d5bc"
-                    }`,
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  <span
-                    style={{
-                      width: 17,
-                      height: 17,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      border: `2px solid ${
-                        foodType === "VEG" ? "#ffffff" : "#198754"
-                      }`,
-                      borderRadius: 3,
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: "50%",
-                        backgroundColor:
-                          foodType === "VEG" ? "#ffffff" : "#198754",
-                      }}
-                    />
-                  </span>
+              {/* VEG FILTER */}
+              <button
+                type="button"
+                aria-pressed={foodType === "VEG"}
+                onClick={() => toggleFoodType("VEG")}
+                className="btn rounded-3 px-3 d-inline-flex align-items-center justify-content-center gap-2"
+                style={{
+                  minHeight: 42,
+                  backgroundColor:
+                    foodType === "VEG" ? "#198754" : "#ffffff",
+                  color: foodType === "VEG" ? "#ffffff" : "#198754",
+                  border: `1px solid ${
+                    foodType === "VEG" ? "#198754" : "#a8d5bc"
+                  }`,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span>🟢</span>
+                <span>Veg</span>
+                <span className="small fw-semibold">
+                  {foodType === "VEG" ? "ON" : "OFF"}
+                </span>
+              </button>
 
-                  <span>Veg</span>
-
-                  <span className="small fw-semibold">
-                    {foodType === "VEG" ? "ON" : "OFF"}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  aria-pressed={foodType === "NON_VEG"}
-                  onClick={() => toggleFoodType("NON_VEG")}
-                  className="btn rounded-3 px-3 d-inline-flex align-items-center justify-content-center gap-2"
-                  style={{
-                    minHeight: 42,
-                    backgroundColor:
-                      foodType === "NON_VEG" ? "#dc3545" : "#ffffff",
-                    color:
-                      foodType === "NON_VEG" ? "#ffffff" : "#dc3545",
-                    border: `1px solid ${
-                      foodType === "NON_VEG" ? "#dc3545" : "#efb6bd"
-                    }`,
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  <span
-                    style={{
-                      width: 17,
-                      height: 17,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      border: `2px solid ${
-                        foodType === "NON_VEG" ? "#ffffff" : "#dc3545"
-                      }`,
-                      borderRadius: 3,
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: "50%",
-                        backgroundColor:
-                          foodType === "NON_VEG" ? "#ffffff" : "#dc3545",
-                      }}
-                    />
-                  </span>
-
-                  <span>Non-Veg</span>
-
-                  <span className="small fw-semibold">
-                    {foodType === "NON_VEG" ? "ON" : "OFF"}
-                  </span>
-                </button>
-              </div>
+              {/* NON-VEG FILTER */}
+              <button
+                type="button"
+                aria-pressed={foodType === "NON_VEG"}
+                onClick={() => toggleFoodType("NON_VEG")}
+                className="btn rounded-3 px-3 d-inline-flex align-items-center justify-content-center gap-2"
+                style={{
+                  minHeight: 42,
+                  backgroundColor:
+                    foodType === "NON_VEG" ? "#dc3545" : "#ffffff",
+                  color:
+                    foodType === "NON_VEG" ? "#ffffff" : "#dc3545",
+                  border: `1px solid ${
+                    foodType === "NON_VEG" ? "#dc3545" : "#efb6bd"
+                  }`,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span>🔴</span>
+                <span>Non-Veg</span>
+                <span className="small fw-semibold">
+                  {foodType === "NON_VEG" ? "ON" : "OFF"}
+                </span>
+              </button>
             </div>
 
             {(search || foodType !== "ALL") && (
@@ -712,23 +355,6 @@ function CustomerMenu() {
             )}
           </div>
         </div>
-
-        {/* SUCCESS OR ERROR MESSAGE */}
-        {message && (
-          <div
-            className={`alert alert-${messageType} alert-dismissible`}
-            role="status"
-          >
-            {message}
-
-            <button
-              type="button"
-              className="btn-close"
-              onClick={() => setMessage("")}
-              aria-label="Close"
-            />
-          </div>
-        )}
 
         {/* LOADING */}
         {loading && (
@@ -749,7 +375,7 @@ function CustomerMenu() {
           </div>
         )}
 
-        {/* MENU LOADING ERROR */}
+        {/* ERROR */}
         {!loading && error && (
           <div className="alert alert-danger">
             {error}
@@ -773,22 +399,53 @@ function CustomerMenu() {
               <div className="row g-4">
                 {filteredItems.map((item) => {
                   const foodItemId = item.id ?? item.foodItemId;
-                  const isAdding =
-                    addingItemId != null &&
-                    String(addingItemId) === String(foodItemId);
 
                   return (
                     <div
                       className="col-12 col-sm-6 col-lg-4 col-xl-3"
                       key={foodItemId}
                     >
-                      <article className="card h-100 rounded-4 overflow-hidden border-0 shadow-sm customer-menu-food-card">
+                      <article
+                        className="card h-100 rounded-4 overflow-hidden border-0 shadow-sm"
+                        role="link"
+                        tabIndex={0}
+                        aria-label={`View details for ${item.name}`}
+                        onClick={() => openFoodDetails(item)}
+                        onKeyDown={(event) => {
+                          if (
+                            event.key === "Enter" ||
+                            event.key === " "
+                          ) {
+                            event.preventDefault();
+                            openFoodDetails(item);
+                          }
+                        }}
+                        style={{
+                          cursor: "pointer",
+                          transition: "transform 0.2s ease, box-shadow 0.2s ease",
+                        }}
+                        onMouseEnter={(event) => {
+                          event.currentTarget.style.transform =
+                            "translateY(-5px)";
+                          event.currentTarget.style.boxShadow =
+                            "0 12px 25px rgba(53, 16, 120, 0.15)";
+                        }}
+                        onMouseLeave={(event) => {
+                          event.currentTarget.style.transform = "translateY(0)";
+                          event.currentTarget.style.boxShadow = "";
+                        }}
+                      >
+                        {/* FOOD IMAGE */}
                         {item.imageUrl ? (
                           <img
                             src={getImageUrl(item.imageUrl)}
                             alt={item.name}
-                            className="card-img-top customer-menu-card-image"
+                            className="card-img-top"
                             loading="lazy"
+                            style={{
+                              height: 185,
+                              objectFit: "cover",
+                            }}
                           />
                         ) : (
                           <div
@@ -806,6 +463,7 @@ function CustomerMenu() {
                         )}
 
                         <div className="card-body p-3 d-flex flex-column">
+                          {/* CATEGORY */}
                           <span
                             className="badge rounded-pill align-self-start mb-2"
                             style={{
@@ -813,9 +471,10 @@ function CustomerMenu() {
                               color: DARK,
                             }}
                           >
-                            {item.category}
+                            {item.category || "Food"}
                           </span>
 
+                          {/* VEG / NON-VEG */}
                           {typeof item.vegetarian === "boolean" && (
                             <span
                               className={`badge rounded-pill align-self-start mb-2 ${
@@ -824,12 +483,11 @@ function CustomerMenu() {
                                   : "bg-danger"
                               }`}
                             >
-                              {item.vegetarian
-                                ? "🟢 Veg"
-                                : "🔴 Non-Veg"}
+                              {item.vegetarian ? "🟢 Veg" : "🔴 Non-Veg"}
                             </span>
                           )}
 
+                          {/* FOOD NAME */}
                           <h5
                             className="fw-bold mb-2"
                             style={{ color: DARK }}
@@ -837,12 +495,14 @@ function CustomerMenu() {
                             {item.name}
                           </h5>
 
-                          <p className="text-secondary small">
+                          {/* DESCRIPTION */}
+                          <p className="text-secondary small mb-3">
                             {item.description ||
                               "Delicious food, freshly prepared."}
                           </p>
 
-                          <div className="d-flex flex-wrap justify-content-between align-items-center mt-auto gap-2">
+                          {/* PRICE AND VIEW DETAILS */}
+                          <div className="d-flex justify-content-between align-items-center mt-auto gap-2">
                             <span
                               className="fw-bold fs-5"
                               style={{ color: PURPLE }}
@@ -852,12 +512,14 @@ function CustomerMenu() {
 
                             <button
                               type="button"
-                              className="btn btn-sm text-white rounded-pill px-3 customer-menu-add-button"
+                              className="btn btn-sm text-white rounded-pill px-3"
                               style={{ backgroundColor: PURPLE }}
-                              disabled={isAdding || addingItemId !== null}
-                              onClick={() => addToCart(item)}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                openFoodDetails(item);
+                              }}
                             >
-                              {isAdding ? "Adding..." : "+ Add"}
+                              View Details →
                             </button>
                           </div>
                         </div>

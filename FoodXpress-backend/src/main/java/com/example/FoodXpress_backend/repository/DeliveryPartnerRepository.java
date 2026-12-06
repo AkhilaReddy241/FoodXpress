@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.repository;
 
 import com.example.FoodXpress_backend.entity.DeliveryPartner;
@@ -16,6 +17,11 @@ public interface DeliveryPartnerRepository
     boolean existsByLicenseNumberIgnoreCase(String licenseNumber);
 
     List<DeliveryPartner> findByApprovalStatusIgnoreCaseOrderByIdDesc(
+            String approvalStatus
+    );
+
+    // Find approved, active and online delivery partners.
+    List<DeliveryPartner> findByApprovalStatusIgnoreCaseAndActiveTrueAndAvailableTrue(
             String approvalStatus
     );
 }

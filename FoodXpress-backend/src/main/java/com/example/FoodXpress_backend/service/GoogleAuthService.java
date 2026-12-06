@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.service;
 
 import com.example.FoodXpress_backend.dto.CustomerLoginResponse;
@@ -9,8 +10,11 @@ import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
 import com.google.api.client.json.gson.GsonFactory;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.security.GeneralSecurityException;
@@ -36,23 +40,17 @@ public class GoogleAuthService {
         this.passwordEncoder = passwordEncoder;
 
         try {
-
             this.verifier =
                     new GoogleIdTokenVerifier.Builder(
                             GoogleNetHttpTransport.newTrustedTransport(),
                             GsonFactory.getDefaultInstance()
                     )
                             .setAudience(
-                                    Collections.singletonList(
-                                            googleClientId
-                                    )
+                                    Collections.singletonList(googleClientId)
                             )
                             .build();
 
-        } catch (
-                GeneralSecurityException
-                | IOException exception) {
-
+        } catch (GeneralSecurityException | IOException exception) {
             throw new IllegalStateException(
                     "Unable to initialize Google ID token verifier.",
                     exception
@@ -60,160 +58,120 @@ public class GoogleAuthService {
         }
     }
 
-    public CustomerLoginResponse
-    loginCustomerWithGoogle(String googleIdToken) {
+    @Transactional
+    public CustomerLoginResponse loginCustomerWithGoogle(
+            String googleIdToken) {
 
-        if (googleIdToken == null
-                || googleIdToken.isBlank()) {
-
+        if (googleIdToken == null || googleIdToken.isBlank()) {
             throw new IllegalArgumentException(
                     "Google ID token is required."
             );
         }
 
         try {
-
-            GoogleIdToken idToken =
-                    verifier.verify(googleIdToken);
+            GoogleIdToken idToken = verifier.verify(googleIdToken);
 
             if (idToken == null) {
-
                 throw new IllegalArgumentException(
                         "Invalid Google ID token."
                 );
             }
 
-            GoogleIdToken.Payload payload =
-                    idToken.getPayload();
+            GoogleIdToken.Payload payload = idToken.getPayload();
 
-            String googleId =
-                    payload.getSubject();
+            String googleId = payload.getSubject();
+            String email = payload.getEmail();
+            String name = (String) payload.get("name");
+            Boolean emailVerified = payload.getEmailVerified();
 
-            String email =
-                    payload.getEmail();
-
-            String name =
-                    (String) payload.get("name");
-
-            Boolean emailVerified =
-                    payload.getEmailVerified();
-
-            if (googleId == null
-                    || googleId.isBlank()) {
-
+            if (googleId == null || googleId.isBlank()) {
                 throw new IllegalArgumentException(
                         "Google account ID is missing."
                 );
             }
 
-            if (email == null
-                    || email.isBlank()) {
-
+            if (email == null || email.isBlank()) {
                 throw new IllegalArgumentException(
                         "Google email is missing."
                 );
             }
 
             if (!Boolean.TRUE.equals(emailVerified)) {
-
                 throw new IllegalArgumentException(
                         "Google email is not verified."
                 );
             }
 
-            Customer customer =
-                    customerRepository
-                            .findByGoogleId(googleId)
-                            .orElse(null);
+            Customer customer = customerRepository
+                    .findByGoogleId(googleId)
+                    .orElse(null);
 
-            /*
-             * If this Google account has not been linked yet,
-             * check whether the email already belongs to an
-             * existing Food Xpress customer.
-             */
             if (customer == null) {
-
-                customer =
-                        customerRepository
-                                .findByEmailIgnoreCase(email)
-                                .orElse(null);
+                customer = customerRepository
+                        .findByEmailIgnoreCase(email)
+                        .orElse(null);
             }
 
-            /*
-             * Existing Food Xpress customer.
-             */
+            // Existing Food Xpress customer
             if (customer != null) {
 
-                if (!customer.isActive()) {
-
-                    throw new IllegalArgumentException(
-                            "Customer account is inactive."
+                // Deleted customers cannot log in through Google.
+                if (customer.isDeleted()) {
+                    throw new ResponseStatusException(
+                            HttpStatus.FORBIDDEN,
+                            "This customer account has been deleted and cannot be used."
                     );
                 }
 
-                /*
-                 * Link this Google account to the existing
-                 * Food Xpress customer.
-                 */
+                // Blocked customers cannot log in through Google.
+                if (!customer.isActive()) {
+                    throw new ResponseStatusException(
+                            HttpStatus.FORBIDDEN,
+                            "Your account has been blocked by Food Xpress Admin. Please contact support."
+                    );
+                }
+
+                // Link Google account if not already linked.
                 if (customer.getGoogleId() == null
                         || customer.getGoogleId().isBlank()) {
 
                     customer.setGoogleId(googleId);
-
                     customerRepository.save(customer);
                 }
             }
 
-            /*
-             * New Google customer.
-             */
+            // New Google customer
             else {
 
                 String customerName =
                         name == null || name.isBlank()
-                                ? email.substring(
-                                        0,
-                                        email.indexOf("@")
-                                )
+                                ? email.substring(0, email.indexOf("@"))
                                 : name;
 
-                /*
-                 * The database currently requires password_hash
-                 * to be non-null.
-                 *
-                 * Google users do not know this password.
-                 * We therefore store a random BCrypt hash that
-                 * cannot be used as their actual password.
-                 */
                 String randomPasswordHash =
                         passwordEncoder.encode(
                                 UUID.randomUUID().toString()
                         );
 
-                customer =
-                        new Customer(
-                                customerName,
-                                email,
-                                "",
-                                randomPasswordHash
-                        );
+                customer = new Customer(
+                        customerName,
+                        email,
+                        "",
+                        randomPasswordHash
+                );
 
                 customer.setGoogleId(googleId);
                 customer.setActive(true);
+                customer.setDeleted(false);
 
-                customer =
-                        customerRepository.save(customer);
+                customer = customerRepository.save(customer);
             }
 
-            /*
-             * Generate the same normal Food Xpress JWT
-             * used by regular customer login.
-             */
-            String token =
-                    jwtService.generateToken(
-                            customer.getId(),
-                            customer.getEmail()
-                    );
+            // Generate normal Food Xpress JWT.
+            String token = jwtService.generateToken(
+                    customer.getId(),
+                    customer.getEmail()
+            );
 
             return new CustomerLoginResponse(
                     customer.getId(),
@@ -224,10 +182,7 @@ public class GoogleAuthService {
                     token
             );
 
-        } catch (
-                GeneralSecurityException
-                | IOException exception) {
-
+        } catch (GeneralSecurityException | IOException exception) {
             throw new IllegalStateException(
                     "Unable to verify Google ID token.",
                     exception

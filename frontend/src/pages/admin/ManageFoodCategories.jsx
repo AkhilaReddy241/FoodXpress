@@ -491,9 +491,24 @@ function ManageFoodCategories() {
             <p className="text-muted mb-0">
               Add, edit, search and manage food categories.
             </p>
+
+
           </div>
 
-          <button
+          
+         
+         <button
+  className="btn text-white"
+  style={{ background: "#641bc2" }}
+  onClick={() =>
+    navigate("/admin/food-categories/analytics")
+  }
+>
+  📊 View Analytics
+</button>
+
+
+<button
             className="btn text-white"
             style={{ background: "#641bc2" }}
             onClick={loadCategories}
@@ -501,6 +516,7 @@ function ManageFoodCategories() {
           >
             {loading ? "Refreshing..." : "Refresh"}
           </button>
+
         </div>
 
         {/* STATISTICS */}
@@ -553,80 +569,7 @@ function ManageFoodCategories() {
 
         {/* ADD / EDIT CATEGORY FORM */}
 
-        <div className="card border-0 shadow-sm mb-4">
-          <div className="card-header bg-white py-3">
-            <h5
-              className="mb-0"
-              style={{ color: "#351078" }}
-            >
-              {editingId ? "Edit Food Category" : "Add New Food Category"}
-            </h5>
-          </div>
-
-          <div className="card-body">
-            <form onSubmit={handleSubmit}>
-              <div className="row g-3 align-items-end">
-
-                <div className="col-md-8">
-                  <label
-                    htmlFor="categoryName"
-                    className="form-label fw-semibold"
-                  >
-                    Category Name
-                  </label>
-
-                  <input
-                    id="categoryName"
-                    type="text"
-                    className="form-control"
-                    placeholder="Enter food category name..."
-                    value={categoryName}
-                    onChange={(event) =>
-                      setCategoryName(event.target.value)
-                    }
-                    maxLength={60}
-                    required
-                  />
-
-                  <small className="text-muted">
-                    Maximum 60 characters.
-                  </small>
-                </div>
-
-                <div className="col-md-4">
-                  <div className="d-flex flex-wrap gap-2">
-
-                    <button
-                      type="submit"
-                      className="btn text-white flex-grow-1"
-                      style={{ background: "#641bc2" }}
-                      disabled={saving}
-                    >
-                      {saving
-                        ? "Saving..."
-                        : editingId
-                          ? "Update Category"
-                          : "+ Add Category"}
-                    </button>
-
-                    {editingId && (
-                      <button
-                        type="button"
-                        className="btn btn-outline-secondary"
-                        onClick={resetForm}
-                        disabled={saving}
-                      >
-                        Cancel
-                      </button>
-                    )}
-
-                  </div>
-                </div>
-
-              </div>
-            </form>
-          </div>
-        </div>
+        
 
         {/* SEARCH */}
 

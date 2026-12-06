@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.security;
 
 import com.example.FoodXpress_backend.repository.CustomerRepository;
@@ -54,8 +55,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
 
-        CorsConfiguration configuration =
-                new CorsConfiguration();
+        CorsConfiguration configuration = new CorsConfiguration();
 
         configuration.setAllowedOrigins(List.of(
                 "http://localhost:5173",
@@ -85,10 +85,7 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source =
                 new UrlBasedCorsConfigurationSource();
 
-        source.registerCorsConfiguration(
-                "/**",
-                configuration
-        );
+        source.registerCorsConfiguration("/**", configuration);
 
         return source;
     }
@@ -116,12 +113,10 @@ public class SecurityConfig {
 
             .authorizeHttpRequests(auth -> auth
 
-                // Allow Spring error dispatches
                 .dispatcherTypeMatchers(
                         DispatcherType.ERROR
                 ).permitAll()
 
-                // Allow CORS preflight requests
                 .requestMatchers(
                         HttpMethod.OPTIONS,
                         "/**"
@@ -133,69 +128,161 @@ public class SecurityConfig {
                         "/uploads/**"
                 ).permitAll()
 
-                // Customer public endpoints
+                // Customer public authentication and registration OTP
                 .requestMatchers(
                         HttpMethod.POST,
+
                         "/api/customers/register",
                         "/api/customers/register/",
+
+                        "/api/customers/register/send-email-otp",
+                        "/api/customers/register/send-email-otp/",
+
+                        "/api/customers/register/verify-email-otp",
+                        "/api/customers/register/verify-email-otp/",
+
                         "/api/customers/login",
                         "/api/customers/login/",
 
-                        // Google Customer Login
                         "/api/customers/google-login",
                         "/api/customers/google-login/",
 
                         "/api/customers/forgot-password",
                         "/api/customers/forgot-password/",
+
                         "/api/customers/verify-reset-otp",
                         "/api/customers/verify-reset-otp/",
+
                         "/api/customers/reset-password",
                         "/api/customers/reset-password/"
                 ).permitAll()
 
-                // Restaurant owner public endpoints
+                // Restaurant owner public authentication and registration OTP
                 .requestMatchers(
                         HttpMethod.POST,
+
                         "/api/restaurant-owners/register",
                         "/api/restaurant-owners/register/",
+
+                        "/api/restaurant-owners/registration/send-otp",
+                        "/api/restaurant-owners/registration/send-otp/",
+
+                        "/api/restaurant-owners/registration/verify-otp",
+                        "/api/restaurant-owners/registration/verify-otp/",
+
                         "/api/restaurant-owners/login",
                         "/api/restaurant-owners/login/",
+
                         "/api/restaurant-owners/forgot-password",
                         "/api/restaurant-owners/forgot-password/",
+
                         "/api/restaurant-owners/verify-reset-otp",
                         "/api/restaurant-owners/verify-reset-otp/",
+
                         "/api/restaurant-owners/reset-password",
                         "/api/restaurant-owners/reset-password/"
                 ).permitAll()
 
-                // Admin public authentication endpoints
+                // Admin public authentication and login OTP
                 .requestMatchers(
                         HttpMethod.POST,
+
                         "/api/admin/login",
                         "/api/admin/login/",
+
+                        "/api/admin/login/send-otp",
+                        "/api/admin/login/send-otp/",
+
+                        "/api/admin/login/verify-otp",
+                        "/api/admin/login/verify-otp/",
+
                         "/api/admin/forgot-password",
                         "/api/admin/forgot-password/",
+
                         "/api/admin/verify-reset-otp",
                         "/api/admin/verify-reset-otp/",
+
                         "/api/admin/reset-password",
                         "/api/admin/reset-password/"
                 ).permitAll()
 
-                // All other Admin endpoints require ADMIN role
+                // All other admin endpoints require ADMIN role
                 .requestMatchers(
                         "/api/admin/**"
                 ).hasRole("ADMIN")
 
-                // Delivery partner public registration and login
+                // Admin review management
+                .requestMatchers(
+                        "/api/reviews/admin",
+                        "/api/reviews/admin/**"
+                ).hasRole("ADMIN")
+
+                // Restaurant reviews
+                .requestMatchers(
+                        HttpMethod.GET,
+                        "/api/reviews/restaurant/**"
+                ).hasAnyRole(
+                        "CUSTOMER",
+                        "RESTAURANT_OWNER",
+                        "ADMIN"
+                )
+
+                // Customer review creation
                 .requestMatchers(
                         HttpMethod.POST,
+                        "/api/reviews"
+                ).hasRole("CUSTOMER")
+
+                // Customer review listing and checking
+                .requestMatchers(
+                        HttpMethod.GET,
+                        "/api/reviews/my",
+                        "/api/reviews/check"
+                ).hasRole("CUSTOMER")
+
+                // Customer review updates
+                .requestMatchers(
+                        HttpMethod.PUT,
+                        "/api/reviews/**"
+                ).hasRole("CUSTOMER")
+
+                // Customer review deletion
+                .requestMatchers(
+                        HttpMethod.DELETE,
+                        "/api/reviews/**"
+                ).hasRole("CUSTOMER")
+
+                // Delivery partner public authentication,
+                // registration OTP and forgot-password OTP
+                .requestMatchers(
+                        HttpMethod.POST,
+
                         "/api/delivery-partners/register",
                         "/api/delivery-partners/register/",
+
+                        "/api/delivery-partners/register/send-otp",
+                        "/api/delivery-partners/register/send-otp/",
+
+                        "/api/delivery-partners/register/verify-otp",
+                        "/api/delivery-partners/register/verify-otp/",
+
                         "/api/delivery-partners/login",
-                        "/api/delivery-partners/login/"
+                        "/api/delivery-partners/login/",
+
+                        // Forgot password: send OTP
+                        "/api/delivery-partners/forgot-password/send-otp",
+                        "/api/delivery-partners/forgot-password/send-otp/",
+
+                        // Forgot password: verify OTP
+                        "/api/delivery-partners/forgot-password/verify-otp",
+                        "/api/delivery-partners/forgot-password/verify-otp/",
+
+                        // Forgot password: reset password
+                        "/api/delivery-partners/forgot-password/reset",
+                        "/api/delivery-partners/forgot-password/reset/"
                 ).permitAll()
 
-                // All other delivery partner endpoints
+                // All remaining delivery partner endpoints require DELIVERY_PARTNER role
                 .requestMatchers(
                         "/api/delivery-partners",
                         "/api/delivery-partners/**"
@@ -216,7 +303,7 @@ public class SecurityConfig {
                         "/api/restaurant-owner/food-items/**"
                 ).hasRole("RESTAURANT_OWNER")
 
-                // Food Xpress AI chatbot endpoint
+                // Food Xpress chatbot
                 .requestMatchers(
                         HttpMethod.POST,
                         "/api/chatbot/message"
@@ -229,19 +316,13 @@ public class SecurityConfig {
                         "/api/food-items/search/"
                 ).authenticated()
 
-                /*
-                 * WebSocket STOMP endpoint.
-                 *
-                 * The initial HTTP handshake is allowed here.
-                 * JWT authentication is performed separately by
-                 * WebSocketJwtInterceptor during the STOMP CONNECT.
-                 */
+                // WebSocket handshake
                 .requestMatchers(
                         "/ws",
                         "/ws/**"
                 ).permitAll()
 
-                // Every other endpoint requires authentication
+                // Remaining endpoints require authentication
                 .anyRequest().authenticated()
             )
 

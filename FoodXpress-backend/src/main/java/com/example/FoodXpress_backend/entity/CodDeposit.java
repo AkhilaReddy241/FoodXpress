@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.entity;
 
 import jakarta.persistence.*;
@@ -35,8 +36,15 @@ public class CodDeposit {
     @Column(name = "deposit_method", nullable = false, length = 30)
     private String depositMethod;
 
-    // Required for UPI and bank transfers.
-    // Not required for physical cash deposits.
+    // UPI sender details
+    @Column(name = "sender_upi_id", length = 120)
+    private String senderUpiId;
+
+    // Bank transfer sender details
+    @Column(name = "bank_account_holder_name", length = 150)
+    private String bankAccountHolderName;
+
+    // UPI transaction ID / Bank UTR
     @Column(name = "transaction_reference", length = 120)
     private String transactionReference;
 
@@ -104,6 +112,22 @@ public class CodDeposit {
 
     public void setDepositMethod(String depositMethod) {
         this.depositMethod = depositMethod;
+    }
+
+    public String getSenderUpiId() {
+        return senderUpiId;
+    }
+
+    public void setSenderUpiId(String senderUpiId) {
+        this.senderUpiId = senderUpiId;
+    }
+
+    public String getBankAccountHolderName() {
+        return bankAccountHolderName;
+    }
+
+    public void setBankAccountHolderName(String bankAccountHolderName) {
+        this.bankAccountHolderName = bankAccountHolderName;
     }
 
     public String getTransactionReference() {

@@ -1,10 +1,14 @@
+
 package com.example.FoodXpress_backend.service;
 
 import com.example.FoodXpress_backend.dto.CustomerOrderResponse;
 import com.example.FoodXpress_backend.dto.OrderItemResponse;
 import com.example.FoodXpress_backend.dto.RestaurantOwnerOrderDetailsResponse;
 import com.example.FoodXpress_backend.entity.CustomerOrder;
+import com.example.FoodXpress_backend.entity.DeliveryPartner;
+import com.example.FoodXpress_backend.entity.OrderItem;
 import com.example.FoodXpress_backend.repository.CustomerOrderRepository;
+import com.example.FoodXpress_backend.repository.DeliveryPartnerRepository;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -19,25 +23,9 @@ import java.util.Set;
 public class RestaurantOwnerOrderService {
 
     private final CustomerOrderRepository orderRepository;
+    private final DeliveryPartnerRepository deliveryPartnerRepository;
+    private final DeliveryPartnerNotificationService notificationService;
 
-    /*
-     * Restaurant controls the order only until it is
-     * handed over for delivery.
-     *
-     * PREPARING
-     *      ↓
-     * OUT_FOR_DELIVERY
-     *      ↓
-     * Delivery Partner accepts
-     *      ↓
-     * PICKED_UP
-     *      ↓
-     * ON_THE_WAY
-     *      ↓
-     * COD PAYMENT if required
-     *      ↓
-     * DELIVERED
-     */
     private static final Set<String> ALLOWED_STATUSES = Set.of(
             "PREPARING",
             "OUT_FOR_DELIVERY",
@@ -45,9 +33,13 @@ public class RestaurantOwnerOrderService {
     );
 
     public RestaurantOwnerOrderService(
-            CustomerOrderRepository orderRepository) {
+            CustomerOrderRepository orderRepository,
+            DeliveryPartnerRepository deliveryPartnerRepository,
+            DeliveryPartnerNotificationService notificationService) {
 
         this.orderRepository = orderRepository;
+        this.deliveryPartnerRepository = deliveryPartnerRepository;
+        this.notificationService = notificationService;
     }
 
     // ============================================================
@@ -55,8 +47,7 @@ public class RestaurantOwnerOrderService {
     // ============================================================
 
     @Transactional(readOnly = true)
-    public List<CustomerOrderResponse> getRestaurantOrders(
-            Long ownerId) {
+    public List<CustomerOrderResponse> getRestaurantOrders(Long ownerId) {
 
         validateOwner(ownerId);
 
@@ -68,7 +59,7 @@ public class RestaurantOwnerOrderService {
     }
 
     // ============================================================
-    // GET ORDER DETAILS
+    // GET COMPLETE ORDER DETAILS
     // ============================================================
 
     @Transactional(readOnly = true)
@@ -85,89 +76,70 @@ public class RestaurantOwnerOrderService {
             );
         }
 
-        CustomerOrder order =
-                orderRepository
-                        .findOrderForRestaurantOwner(
-                                orderId,
-                                ownerId
-                        )
-                        .orElseThrow(() ->
-                                new ResponseStatusException(
-                                        HttpStatus.NOT_FOUND,
-                                        "Order not found for your restaurant."
+        CustomerOrder order = orderRepository
+                .findOrderForRestaurantOwner(orderId, ownerId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Order not found for your restaurant."
+                ));
+
+        Long customerId = null;
+        String customerName = null;
+        String customerEmail = null;
+        String customerPhone = null;
+
+        if (order.getCustomer() != null) {
+            customerId = order.getCustomer().getId();
+            customerName = order.getCustomer().getName();
+            customerEmail = order.getCustomer().getEmail();
+            customerPhone = order.getCustomer().getPhone();
+        }
+
+        List<OrderItemResponse> items = order.getItems()
+                .stream()
+                .filter(item ->
+                        item.getRestaurant() != null
+                                && item.getRestaurant().getRestaurantOwner() != null
+                                && ownerId.equals(
+                                        item.getRestaurant()
+                                                .getRestaurantOwner()
+                                                .getId()
                                 )
-                        );
-
-        List<OrderItemResponse> items =
-                order.getItems()
-                        .stream()
-                        .map(item -> new OrderItemResponse(
-                                item.getId(),
-                                item.getFoodName(),
-                                item.getRestaurantName(),
-                                item.getUnitPrice(),
-                                item.getQuantity(),
-                                item.getSubtotal(),
-                                item.getImageUrl(),
-                                item.getRestaurant() != null
-                                        ? item.getRestaurant().getId()
-                                        : null
-                        ))
-                        .toList();
-
-        // ========================================================
-        // DELIVERY PARTNER DETAILS
-        // ========================================================
+                )
+                .map(this::toItemResponse)
+                .toList();
 
         Long deliveryPartnerId = null;
         String deliveryPartnerName = null;
+        String deliveryPartnerEmail = null;
         String deliveryPartnerPhone = null;
         String deliveryPartnerVehicleType = null;
+        String deliveryPartnerVehicleNumber = null;
 
         if (order.getDeliveryPartner() != null) {
 
-            deliveryPartnerId =
-                    order.getDeliveryPartner().getId();
-
-            /*
-             * DeliveryPartner uses fullName,
-             * not name.
-             */
-            deliveryPartnerName =
-                    order.getDeliveryPartner().getFullName();
-
-            deliveryPartnerPhone =
-                    order.getDeliveryPartner().getPhone();
+            deliveryPartnerId = order.getDeliveryPartner().getId();
+            deliveryPartnerName = order.getDeliveryPartner().getFullName();
+            deliveryPartnerEmail = order.getDeliveryPartner().getEmail();
+            deliveryPartnerPhone = order.getDeliveryPartner().getPhone();
 
             deliveryPartnerVehicleType =
                     order.getDeliveryPartner().getVehicleType();
+
+            deliveryPartnerVehicleNumber =
+                    order.getDeliveryPartner().getVehicleNumber();
         }
 
         return new RestaurantOwnerOrderDetailsResponse(
-
-                // Order
                 order.getId(),
                 order.getOrderDate(),
                 order.getStatus(),
 
-                // Customer
-                order.getCustomer() != null
-                        ? order.getCustomer().getId()
-                        : null,
+                customerId,
+                customerName,
+                customerEmail,
+                customerPhone,
 
-                order.getCustomer() != null
-                        ? order.getCustomer().getName()
-                        : null,
-
-                order.getCustomer() != null
-                        ? order.getCustomer().getEmail()
-                        : null,
-
-                order.getCustomer() != null
-                        ? order.getCustomer().getPhone()
-                        : null,
-
-                // Delivery Address
                 order.getAddressLabel(),
                 order.getRecipientName(),
                 order.getDeliveryPhone(),
@@ -176,7 +148,6 @@ public class RestaurantOwnerOrderService {
                 order.getState(),
                 order.getPincode(),
 
-                // Payment / Pricing
                 order.getCouponCode(),
                 order.getSubtotal(),
                 order.getDiscountAmount(),
@@ -184,13 +155,13 @@ public class RestaurantOwnerOrderService {
                 order.getPaymentMethod(),
                 order.getPaymentStatus(),
 
-                // Delivery Partner
                 deliveryPartnerId,
                 deliveryPartnerName,
+                deliveryPartnerEmail,
                 deliveryPartnerPhone,
                 deliveryPartnerVehicleType,
+                deliveryPartnerVehicleNumber,
 
-                // Items
                 items
         );
     }
@@ -214,22 +185,18 @@ public class RestaurantOwnerOrderService {
             );
         }
 
-        if (requestedStatus == null
-                || requestedStatus.isBlank()) {
-
+        if (requestedStatus == null || requestedStatus.isBlank()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Order status is required."
             );
         }
 
-        String newStatus =
-                requestedStatus
-                        .trim()
-                        .toUpperCase(Locale.ROOT);
+        String newStatus = requestedStatus
+                .trim()
+                .toUpperCase(Locale.ROOT);
 
         if (!ALLOWED_STATUSES.contains(newStatus)) {
-
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Invalid restaurant order status. Choose "
@@ -237,45 +204,23 @@ public class RestaurantOwnerOrderService {
             );
         }
 
-        CustomerOrder order =
-                orderRepository
-                        .findOrderForRestaurantOwner(
-                                orderId,
-                                ownerId
-                        )
-                        .orElseThrow(() ->
-                                new ResponseStatusException(
-                                        HttpStatus.NOT_FOUND,
-                                        "Order not found for your restaurant."
-                                )
-                        );
+        CustomerOrder order = orderRepository
+                .findOrderForRestaurantOwner(orderId, ownerId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Order not found for your restaurant."
+                ));
 
-        String currentStatus =
-                order.getStatus();
-
-        String paymentMethod =
-                order.getPaymentMethod();
+        String currentStatus = order.getStatus();
+        String paymentMethod = order.getPaymentMethod();
 
         boolean isCod =
                 "COD".equalsIgnoreCase(paymentMethod)
-                        || "CASH_ON_DELIVERY".equalsIgnoreCase(
-                                paymentMethod
-                        );
-
-        // --------------------------------------------------------
-        // ONLINE PAYMENT CHECK
-        // --------------------------------------------------------
+                        || "CASH_ON_DELIVERY".equalsIgnoreCase(paymentMethod);
 
         if (!isCod
-                && (
-                "PENDING_PAYMENT".equalsIgnoreCase(
-                        currentStatus
-                )
-                        ||
-                "PENDING".equalsIgnoreCase(
-                        currentStatus
-                )
-        )) {
+                && ("PENDING_PAYMENT".equalsIgnoreCase(currentStatus)
+                || "PENDING".equalsIgnoreCase(currentStatus))) {
 
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -284,17 +229,8 @@ public class RestaurantOwnerOrderService {
             );
         }
 
-        // --------------------------------------------------------
-        // FINAL STATUS CHECK
-        // --------------------------------------------------------
-
-        if ("DELIVERED".equalsIgnoreCase(
-                currentStatus
-        )
-                ||
-                "CANCELLED".equalsIgnoreCase(
-                        currentStatus
-                )) {
+        if ("DELIVERED".equalsIgnoreCase(currentStatus)
+                || "CANCELLED".equalsIgnoreCase(currentStatus)) {
 
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -302,47 +238,17 @@ public class RestaurantOwnerOrderService {
             );
         }
 
-        // --------------------------------------------------------
-        // DELIVERY PARTNER HAS CONTROL
-        // --------------------------------------------------------
-
-        if ("OUT_FOR_DELIVERY".equalsIgnoreCase(
-                currentStatus
-        )
-                && !"CANCELLED".equals(newStatus)
-                && !"OUT_FOR_DELIVERY".equals(newStatus)) {
+        if ("OUT_FOR_DELIVERY".equalsIgnoreCase(currentStatus)) {
 
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "This order has already been sent to delivery. "
-                            + "The delivery partner controls its "
-                            + "remaining delivery status."
+                            + "The delivery partner controls its remaining status."
             );
         }
-
-        // --------------------------------------------------------
-        // CANNOT GO BACK TO PREPARING
-        // --------------------------------------------------------
-
-        if ("OUT_FOR_DELIVERY".equalsIgnoreCase(
-                currentStatus
-        )
-                && "PREPARING".equals(newStatus)) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "This order is already out for delivery."
-            );
-        }
-
-        // --------------------------------------------------------
-        // PREPARING REQUIRED BEFORE OUT_FOR_DELIVERY
-        // --------------------------------------------------------
 
         if ("OUT_FOR_DELIVERY".equals(newStatus)
-                && !"PREPARING".equalsIgnoreCase(
-                currentStatus
-        )) {
+                && !"PREPARING".equalsIgnoreCase(currentStatus)) {
 
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -351,73 +257,70 @@ public class RestaurantOwnerOrderService {
             );
         }
 
-        // --------------------------------------------------------
-        // CANNOT CANCEL AFTER SENT TO DELIVERY
-        // --------------------------------------------------------
-
-        if ("CANCELLED".equals(newStatus)
-                && "OUT_FOR_DELIVERY".equalsIgnoreCase(
-                currentStatus
-        )) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "This order has already been sent to the "
-                            + "delivery partner and cannot be cancelled "
-                            + "from the restaurant."
-            );
-        }
-
-        // --------------------------------------------------------
-        // SAVE
-        // --------------------------------------------------------
-
         order.setStatus(newStatus);
 
-        CustomerOrder savedOrder =
-                orderRepository.save(order);
+        CustomerOrder savedOrder = orderRepository.save(order);
+
+        // Notify available delivery partners.
+        if ("OUT_FOR_DELIVERY".equals(newStatus)
+                && !"OUT_FOR_DELIVERY".equalsIgnoreCase(currentStatus)) {
+
+            List<DeliveryPartner> availablePartners =
+                    deliveryPartnerRepository
+                            .findByApprovalStatusIgnoreCaseAndActiveTrueAndAvailableTrue(
+                                    "APPROVED"
+                            );
+
+            String message =
+                    "A restaurant has prepared a new order. "
+                            + "Open Available Orders to accept this delivery. "
+                            + "Order ID: " + savedOrder.getId();
+
+            for (DeliveryPartner partner : availablePartners) {
+
+                notificationService.createNotification(
+                        partner.getId(),
+                        "New Delivery Available!",
+                        message,
+                        "ORDER",
+                        savedOrder.getId()
+                );
+            }
+        }
 
         return toResponse(savedOrder);
     }
 
     // ============================================================
-    // VALIDATE OWNER
+    // MAP ORDER ITEM
     // ============================================================
 
-    private void validateOwner(Long ownerId) {
+    private OrderItemResponse toItemResponse(OrderItem item) {
 
-        if (ownerId == null) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Please log in again."
-            );
-        }
+        return new OrderItemResponse(
+                item.getId(),
+                item.getFoodName(),
+                item.getRestaurantName(),
+                item.getUnitPrice(),
+                item.getQuantity(),
+                item.getSubtotal(),
+                item.getImageUrl(),
+                item.getRestaurant() != null
+                        ? item.getRestaurant().getId()
+                        : null
+        );
     }
 
     // ============================================================
-    // CUSTOMER ORDER RESPONSE
+    // MAP ORDER RESPONSE
     // ============================================================
 
-    private CustomerOrderResponse toResponse(
-            CustomerOrder order) {
+    private CustomerOrderResponse toResponse(CustomerOrder order) {
 
-        List<OrderItemResponse> items =
-                order.getItems()
-                        .stream()
-                        .map(item -> new OrderItemResponse(
-                                item.getId(),
-                                item.getFoodName(),
-                                item.getRestaurantName(),
-                                item.getUnitPrice(),
-                                item.getQuantity(),
-                                item.getSubtotal(),
-                                item.getImageUrl(),
-                                item.getRestaurant() != null
-                                        ? item.getRestaurant().getId()
-                                        : null
-                        ))
-                        .toList();
+        List<OrderItemResponse> items = order.getItems()
+                .stream()
+                .map(this::toItemResponse)
+                .toList();
 
         return new CustomerOrderResponse(
                 order.getId(),
@@ -434,7 +337,24 @@ public class RestaurantOwnerOrderService {
                 order.getRefundId(),
                 order.getRefundStatus(),
                 order.getRefundDate(),
-                order.getCancellationReason()
+                order.getCancellationReason(),
+                order.getDeliveryLatitude(),
+                order.getDeliveryLongitude(),
+                order.getDeliveryFormattedAddress()
         );
+    }
+
+    // ============================================================
+    // VALIDATE OWNER
+    // ============================================================
+
+    private void validateOwner(Long ownerId) {
+
+        if (ownerId == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Please log in again."
+            );
+        }
     }
 }

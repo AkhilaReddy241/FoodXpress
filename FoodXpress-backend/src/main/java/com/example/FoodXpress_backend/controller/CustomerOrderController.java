@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/orders")
@@ -32,24 +33,42 @@ public class CustomerOrderController {
         this.orderService = orderService;
     }
 
+    // ========================================================
+    // PLACE CUSTOMER ORDER
+    // ========================================================
+
     @PostMapping
     public ResponseEntity<CustomerOrderResponse> placeOrder(
             @Valid @RequestBody(required = false) PlaceOrderRequest request,
             Authentication authentication) {
 
-        CustomerOrderResponse response = orderService.placeOrder(
-            getCustomerId(authentication), request
-        );
+        CustomerOrderResponse response =
+                orderService.placeOrder(
+                        getCustomerId(authentication),
+                        request
+                );
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(response);
     }
+
+    // ========================================================
+    // GET ALL CUSTOMER ORDERS
+    // ========================================================
 
     @GetMapping
     public List<CustomerOrderResponse> getMyOrders(
             Authentication authentication) {
 
-        return orderService.getCustomerOrders(getCustomerId(authentication));
+        return orderService.getCustomerOrders(
+                getCustomerId(authentication)
+        );
     }
+
+    // ========================================================
+    // GET ONE CUSTOMER ORDER
+    // ========================================================
 
     @GetMapping("/{orderId}")
     public CustomerOrderResponse getMyOrder(
@@ -57,9 +76,32 @@ public class CustomerOrderController {
             Authentication authentication) {
 
         return orderService.getOrder(
-            getCustomerId(authentication), orderId
+                getCustomerId(authentication),
+                orderId
         );
     }
+
+    // ========================================================
+    // GET CUSTOMER LIVE ORDER TRACKING
+    // ========================================================
+
+    @GetMapping("/{orderId}/tracking")
+    public ResponseEntity<Map<String, Object>> getOrderTracking(
+            @PathVariable Long orderId,
+            Authentication authentication) {
+
+        Map<String, Object> tracking =
+                orderService.getTracking(
+                        getCustomerId(authentication),
+                        orderId
+                );
+
+        return ResponseEntity.ok(tracking);
+    }
+
+    // ========================================================
+    // CREATE RAZORPAY CHECKOUT ORDER
+    // ========================================================
 
     @PostMapping("/{orderId}/razorpay-order")
     public RazorpayOrderResponse createRazorpayOrder(
@@ -67,9 +109,14 @@ public class CustomerOrderController {
             Authentication authentication) {
 
         return orderService.createRazorpayOrder(
-            getCustomerId(authentication), orderId
+                getCustomerId(authentication),
+                orderId
         );
     }
+
+    // ========================================================
+    // VERIFY RAZORPAY PAYMENT
+    // ========================================================
 
     @PostMapping("/{orderId}/verify-payment")
     public CustomerOrderResponse verifyRazorpayPayment(
@@ -78,9 +125,15 @@ public class CustomerOrderController {
             Authentication authentication) {
 
         return orderService.verifyRazorpayPayment(
-            getCustomerId(authentication), orderId, request
+                getCustomerId(authentication),
+                orderId,
+                request
         );
     }
+
+    // ========================================================
+    // CANCEL CUSTOMER ORDER
+    // ========================================================
 
     @PostMapping("/{orderId}/cancel")
     public CustomerOrderResponse cancelOrder(
@@ -89,9 +142,15 @@ public class CustomerOrderController {
             Authentication authentication) {
 
         return orderService.cancelOrder(
-            getCustomerId(authentication), orderId, reason
+                getCustomerId(authentication),
+                orderId,
+                reason
         );
     }
+
+    // ========================================================
+    // OLD PAY ENDPOINT
+    // ========================================================
 
     @PostMapping("/{orderId}/pay")
     public CustomerOrderResponse payOrder(
@@ -99,22 +158,28 @@ public class CustomerOrderController {
             Authentication authentication) {
 
         throw new ResponseStatusException(
-            HttpStatus.BAD_REQUEST,
-            "Use the Razorpay checkout and payment verification endpoints."
+                HttpStatus.BAD_REQUEST,
+                "Use the Razorpay checkout and payment verification endpoints."
         );
     }
 
-    private Long getCustomerId(Authentication authentication) {
+    // ========================================================
+    // GET AUTHENTICATED CUSTOMER ID
+    // ========================================================
+
+    private Long getCustomerId(
+            Authentication authentication) {
 
         if (authentication != null
                 && authentication.isAuthenticated()
                 && authentication.getPrincipal() instanceof Number number) {
+
             return number.longValue();
         }
 
         throw new ResponseStatusException(
-            HttpStatus.UNAUTHORIZED,
-            "Please log in before accessing your orders."
+                HttpStatus.UNAUTHORIZED,
+                "Please log in before accessing your orders."
         );
     }
 }

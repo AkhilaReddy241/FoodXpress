@@ -1,10 +1,14 @@
+
 package com.example.FoodXpress_backend.controller;
 
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,6 +25,7 @@ import com.example.FoodXpress_backend.dto.ResetPasswordRequest;
 
 import com.example.FoodXpress_backend.service.AdminService;
 import com.example.FoodXpress_backend.service.AdminPasswordResetService;
+import com.example.FoodXpress_backend.service.AdminLoginOtpService;
 import com.example.FoodXpress_backend.service.FoodCategoryService;
 
 import jakarta.validation.Valid;
@@ -31,20 +36,98 @@ public class AdminController {
 
     private final AdminService adminService;
     private final AdminPasswordResetService adminPasswordResetService;
+    private final AdminLoginOtpService adminLoginOtpService;
     private final FoodCategoryService foodCategoryService;
 
     public AdminController(
             AdminService adminService,
             AdminPasswordResetService adminPasswordResetService,
+            AdminLoginOtpService adminLoginOtpService,
             FoodCategoryService foodCategoryService) {
 
         this.adminService = adminService;
         this.adminPasswordResetService = adminPasswordResetService;
+        this.adminLoginOtpService = adminLoginOtpService;
         this.foodCategoryService = foodCategoryService;
     }
 
     // =========================
+    // SEND ADMIN LOGIN OTP
+    // =========================
+
+    @PostMapping("/login/send-otp")
+    public ResponseEntity<?> sendLoginOtp(
+            @RequestBody Map<String, String> request) {
+
+        try {
+            String email = request == null
+                    ? null
+                    : request.get("email");
+
+            String message =
+                    adminLoginOtpService.sendLoginOtp(email);
+
+            return ResponseEntity.ok(
+                    Map.of("message", message));
+
+        } catch (IllegalArgumentException exception) {
+
+            return ResponseEntity
+                    .badRequest()
+                    .body(Map.of("message", safeMessage(exception)));
+
+        } catch (Exception exception) {
+
+            return ResponseEntity
+                    .status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of(
+                            "message",
+                            "Unable to send OTP right now. Please try again later."));
+        }
+    }
+
+    // =========================
+    // VERIFY ADMIN LOGIN OTP
+    // =========================
+
+    @PostMapping("/login/verify-otp")
+    public ResponseEntity<?> verifyLoginOtp(
+            @RequestBody Map<String, String> request) {
+
+        try {
+            String email = request == null
+                    ? null
+                    : request.get("email");
+
+            String otp = request == null
+                    ? null
+                    : request.get("otp");
+
+            String message =
+                    adminLoginOtpService.verifyLoginOtp(email, otp);
+
+            return ResponseEntity.ok(
+                    Map.of("message", message));
+
+        } catch (IllegalArgumentException exception) {
+
+            return ResponseEntity
+                    .status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", safeMessage(exception)));
+
+        } catch (Exception exception) {
+
+            return ResponseEntity
+                    .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of(
+                            "message",
+                            "Unable to verify OTP right now."));
+        }
+    }
+
+    // =========================
     // ADMIN LOGIN
+    // OTP + PASSWORD REQUIRED
     // =========================
 
     @PostMapping("/login")
@@ -60,10 +143,7 @@ public class AdminController {
         } catch (IllegalArgumentException exception) {
             return ResponseEntity
                     .status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of(
-                            "message",
-                            safeMessage(exception)
-                    ));
+                    .body(Map.of("message", safeMessage(exception)));
         }
     }
 
@@ -76,8 +156,7 @@ public class AdminController {
             @Valid @RequestBody ForgotPasswordRequest request) {
 
         return ResponseEntity.ok(
-                adminPasswordResetService.sendOtp(
-                        request.email()));
+                adminPasswordResetService.sendOtp(request.email()));
     }
 
     // =========================
@@ -110,7 +189,7 @@ public class AdminController {
     }
 
     // =========================
-    // RESTAURANT MANAGEMENT
+    // GET ALL RESTAURANTS
     // =========================
 
     @GetMapping("/restaurants")
@@ -124,11 +203,6 @@ public class AdminController {
     // =========================
     // GET SINGLE RESTAURANT
     // =========================
-    //
-    // Used by the Admin "View" button.
-    // This fetches the latest data directly
-    // from the database.
-    // =========================
 
     @GetMapping("/restaurants/{id}")
     public ResponseEntity<?> getRestaurantDetails(
@@ -139,15 +213,62 @@ public class AdminController {
                     adminService.getRestaurantDetails(id));
 
         } catch (IllegalArgumentException exception) {
-
             return ResponseEntity
                     .status(HttpStatus.NOT_FOUND)
-                    .body(Map.of(
-                            "message",
-                            safeMessage(exception)
-                    ));
+                    .body(Map.of("message", safeMessage(exception)));
         }
     }
+
+    // =========================
+    // VIEW / DOWNLOAD FSSAI DOCUMENT
+    // =========================
+
+    @GetMapping("/restaurants/{id}/fssai-document")
+    public ResponseEntity<?> getFssaiDocument(
+            @PathVariable Long id) {
+
+        try {
+            Resource document =
+                    adminService.getFssaiDocument(id);
+
+            String filename = document.getFilename();
+
+            MediaType mediaType =
+                    MediaType.APPLICATION_OCTET_STREAM;
+
+            if (filename != null) {
+                String lowerFilename = filename.toLowerCase();
+
+                if (lowerFilename.endsWith(".pdf")) {
+                    mediaType = MediaType.APPLICATION_PDF;
+
+                } else if (lowerFilename.endsWith(".jpg")
+                        || lowerFilename.endsWith(".jpeg")) {
+                    mediaType = MediaType.IMAGE_JPEG;
+
+                } else if (lowerFilename.endsWith(".png")) {
+                    mediaType = MediaType.IMAGE_PNG;
+                }
+            }
+
+            return ResponseEntity.ok()
+                    .contentType(mediaType)
+                    .header(
+                            HttpHeaders.CONTENT_DISPOSITION,
+                            "inline; filename=\"" + filename + "\"")
+                    .header("X-Content-Type-Options", "nosniff")
+                    .body(document);
+
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity
+                    .status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", safeMessage(exception)));
+        }
+    }
+
+    // =========================
+    // APPROVE RESTAURANT
+    // =========================
 
     @PatchMapping("/restaurants/{id}/approve")
     public ResponseEntity<?> approveRestaurant(
@@ -157,13 +278,59 @@ public class AdminController {
                 () -> adminService.approveRestaurant(id));
     }
 
+    // =========================
+    // REJECT RESTAURANT
+    // =========================
+
     @PatchMapping("/restaurants/{id}/reject")
     public ResponseEntity<?> rejectRestaurant(
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> request) {
 
-        return performAction(
-                () -> adminService.rejectRestaurant(id));
+        try {
+            String reason = request == null
+                    ? null
+                    : request.get("reason");
+
+            if (reason == null || reason.isBlank()) {
+                return ResponseEntity
+                        .badRequest()
+                        .body(Map.of(
+                                "message",
+                                "A rejection reason is required."));
+            }
+
+            if (reason.trim().length() < 5) {
+                return ResponseEntity
+                        .badRequest()
+                        .body(Map.of(
+                                "message",
+                                "Rejection reason must contain at least 5 characters."));
+            }
+
+            if (reason.trim().length() > 1000) {
+                return ResponseEntity
+                        .badRequest()
+                        .body(Map.of(
+                                "message",
+                                "Rejection reason cannot exceed 1000 characters."));
+            }
+
+            return ResponseEntity.ok(
+                    adminService.rejectRestaurant(
+                            id,
+                            reason.trim()));
+
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity
+                    .badRequest()
+                    .body(Map.of("message", safeMessage(exception)));
+        }
     }
+
+    // =========================
+    // ACTIVATE RESTAURANT
+    // =========================
 
     @PatchMapping("/restaurants/{id}/activate")
     public ResponseEntity<?> activateRestaurant(
@@ -172,6 +339,10 @@ public class AdminController {
         return performAction(
                 () -> adminService.activateRestaurant(id));
     }
+
+    // =========================
+    // DEACTIVATE RESTAURANT
+    // =========================
 
     @PatchMapping("/restaurants/{id}/deactivate")
     public ResponseEntity<?> deactivateRestaurant(
@@ -196,8 +367,7 @@ public class AdminController {
     @GetMapping("/customers/search")
     public ResponseEntity<List<AdminCustomerResponse>>
             searchCustomers(
-                    @RequestParam(required = false)
-                    String query) {
+                    @RequestParam(required = false) String query) {
 
         return ResponseEntity.ok(
                 adminService.searchCustomers(query));
@@ -248,13 +418,9 @@ public class AdminController {
                     adminService.getOrderDetails(id));
 
         } catch (IllegalArgumentException exception) {
-
             return ResponseEntity
                     .status(HttpStatus.NOT_FOUND)
-                    .body(Map.of(
-                            "message",
-                            safeMessage(exception)
-                    ));
+                    .body(Map.of("message", safeMessage(exception)));
         }
     }
 
@@ -277,23 +443,16 @@ public class AdminController {
         try {
             FoodCategoryResponse response =
                     foodCategoryService.addCategory(
-                            request == null
-                                    ? null
-                                    : request.name()
-                    );
+                            request == null ? null : request.name());
 
             return ResponseEntity
                     .status(HttpStatus.CREATED)
                     .body(response);
 
         } catch (IllegalArgumentException exception) {
-
             return ResponseEntity
                     .badRequest()
-                    .body(Map.of(
-                            "message",
-                            safeMessage(exception)
-                    ));
+                    .body(Map.of("message", safeMessage(exception)));
         }
     }
 
@@ -305,11 +464,7 @@ public class AdminController {
         return performAction(
                 () -> foodCategoryService.updateCategory(
                         id,
-                        request == null
-                                ? null
-                                : request.name()
-                )
-        );
+                        request == null ? null : request.name()));
     }
 
     @DeleteMapping("/food-categories/{id}")
@@ -320,20 +475,12 @@ public class AdminController {
             foodCategoryService.deleteCategory(id);
 
             return ResponseEntity.ok(
-                    Map.of(
-                            "message",
-                            "Food category deleted successfully."
-                    )
-            );
+                    Map.of("message", "Food category deleted successfully."));
 
         } catch (IllegalArgumentException exception) {
-
             return ResponseEntity
                     .badRequest()
-                    .body(Map.of(
-                            "message",
-                            safeMessage(exception)
-                    ));
+                    .body(Map.of("message", safeMessage(exception)));
         }
     }
 
@@ -345,17 +492,12 @@ public class AdminController {
             Supplier<?> action) {
 
         try {
-            return ResponseEntity.ok(
-                    action.get());
+            return ResponseEntity.ok(action.get());
 
         } catch (IllegalArgumentException exception) {
-
             return ResponseEntity
                     .badRequest()
-                    .body(Map.of(
-                            "message",
-                            safeMessage(exception)
-                    ));
+                    .body(Map.of("message", safeMessage(exception)));
         }
     }
 

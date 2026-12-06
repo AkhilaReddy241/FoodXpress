@@ -1,4 +1,8 @@
+
 package com.example.FoodXpress_backend.dto;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 public record AdminRestaurantResponse(
         Long id,
@@ -17,25 +21,50 @@ public record AdminRestaurantResponse(
         boolean active,
         String approvalStatus,
 
-        // Restaurant owner
         Long ownerId,
         String ownerName,
         String ownerEmail,
         String ownerPhone,
 
-        // Main address
         String ownerAddress,
 
-        // Separate address fields
         String ownerStreet,
         String ownerCity,
         String ownerState,
         String ownerPincode,
 
-        // Opening information
         String openingTime,
         String closingTime,
         String openingHours,
-        boolean open
+        boolean open,
+
+        String fssaiLicenseNumber,
+        String fssaiValidFrom,
+        String fssaiValidUntil,
+        String fssaiVerificationStatus,
+        boolean fssaiDocumentUploaded,
+        String fssaiDocumentFilename,
+
+        String rejectionReason,
+
+        // ==========================================
+        // FOOD XPRESS COMMISSION DETAILS
+        // ==========================================
+
+        String restaurantCategory,
+        BigDecimal commissionRate,
+        LocalDateTime registeredAt,
+        LocalDateTime categoryUpdatedAt,
+
+        // ==========================================
+        // AUTOMATIC COMMISSION TRACKING
+        // ==========================================
+
+        LocalDateTime approvedAt,
+        long daysSinceApproval,
+        long completedOrders,
+        long ordersRemainingForPremium,
+        double premiumProgressPercent
+
 ) {
 }

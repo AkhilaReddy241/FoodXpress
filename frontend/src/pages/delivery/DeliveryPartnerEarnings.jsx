@@ -21,7 +21,10 @@ function DeliveryPartnerEarnings() {
     const [selectedOrderId, setSelectedOrderId] = useState("");
     const [amount, setAmount] = useState("");
     const [depositMethod, setDepositMethod] = useState("CASH");
+
     const [transactionReference, setTransactionReference] = useState("");
+    const [upiId, setUpiId] = useState("");
+    const [accountHolderName, setAccountHolderName] = useState("");
 
     const logout = useCallback(() => {
         localStorage.removeItem("deliveryPartnerToken");
@@ -31,40 +34,41 @@ function DeliveryPartnerEarnings() {
         navigate("/delivery/login");
     }, [navigate]);
 
-    const requestJson = useCallback(
-        async (url, options = {}) => {
-            const response = await fetch(url, {
-                ...options,
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                    "Content-Type": "application/json",
-                    ...options.headers,
-                },
-            });
+    const requestJson = useCallback(async (url, options = {}) => {
+        const response = await fetch(url, {
+            ...options,
+            headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+                ...options.headers,
+            },
+        });
 
-            let data = {};
+        let data = {};
 
-            try {
-                data = await response.json();
-            } catch {
-                data = {};
-            }
+        try {
+            data = await response.json();
+        } catch {
+            data = {};
+        }
 
-            if (response.status === 401 || response.status === 403) {
-                logout();
-                throw new Error("Your session has expired. Please log in again.");
-            }
+        if (response.status === 401 || response.status === 403) {
+            logout();
+            throw new Error(
+                "Your session has expired or you are not authorized. Please log in again."
+            );
+        }
 
-            if (!response.ok) {
-                throw new Error(
-                    data.message || data.error || "Request failed."
-                );
-            }
+        if (!response.ok) {
+            throw new Error(
+                data.message ||
+                data.error ||
+                `Request failed with status ${response.status}.`
+            );
+        }
 
-            return data;
-        },
-        [token, logout]
-    );
+        return data;
+    }, [token, logout]);
 
     const fetchData = useCallback(async () => {
         if (!token) {
@@ -132,32 +136,25 @@ function DeliveryPartnerEarnings() {
     const getStatusStyle = (status) => {
         const value = status?.toUpperCase();
 
-        if (
-            value === "PAID" ||
-            value === "VERIFIED" ||
-            value === "SETTLED"
-        ) {
+        if (["PAID", "VERIFIED", "SETTLED"].includes(value)) {
             return "status-success";
         }
 
-        if (value === "REJECTED" || value === "CANCELLED") {
+        if (["REJECTED", "CANCELLED"].includes(value)) {
             return "status-danger";
         }
 
         return "status-pending";
     };
 
-    // Calculate pending, verified and remaining COD for each order.
     const getOrderDepositInfo = (earning) => {
         const orderDeposits = deposits.filter(
-            (deposit) =>
-                Number(deposit.orderId) === Number(earning.orderId)
+            (deposit) => Number(deposit.orderId) === Number(earning.orderId)
         );
 
         const pending = orderDeposits
             .filter(
-                (deposit) =>
-                    deposit.status?.toUpperCase() === "PENDING"
+                (deposit) => deposit.status?.toUpperCase() === "PENDING"
             )
             .reduce(
                 (sum, deposit) => sum + Number(deposit.amount || 0),
@@ -166,8 +163,7 @@ function DeliveryPartnerEarnings() {
 
         const verified = orderDeposits
             .filter(
-                (deposit) =>
-                    deposit.status?.toUpperCase() === "VERIFIED"
+                (deposit) => deposit.status?.toUpperCase() === "VERIFIED"
             )
             .reduce(
                 (sum, deposit) => sum + Number(deposit.amount || 0),
@@ -188,8 +184,7 @@ function DeliveryPartnerEarnings() {
         (item) =>
             ["COD", "CASH_ON_DELIVERY"].includes(
                 item.paymentMethod?.toUpperCase()
-            ) &&
-            Number(item.codCollectedAmount || 0) > 0
+            ) && Number(item.codCollectedAmount || 0) > 0
     );
 
     const eligibleCodEarnings = codEarnings.filter(
@@ -201,11 +196,8 @@ function DeliveryPartnerEarnings() {
             const value = Number(deposit.amount || 0);
             const status = deposit.status?.toUpperCase();
 
-            if (status === "PENDING") {
-                summary.pending += value;
-            } else if (status === "VERIFIED") {
-                summary.verified += value;
-            }
+            if (status === "PENDING") summary.pending += value;
+            if (status === "VERIFIED") summary.verified += value;
 
             return summary;
         },
@@ -226,8 +218,15 @@ function DeliveryPartnerEarnings() {
         ? getOrderDepositInfo(selectedEarning).remaining
         : 0;
 
+    const resetPaymentFields = () => {
+        setTransactionReference("");
+        setUpiId("");
+        setAccountHolderName("");
+    };
+
     const handleOrderChange = (event) => {
         const orderId = event.target.value;
+
         setSelectedOrderId(orderId);
         setError("");
         setSuccess("");
@@ -236,12 +235,11 @@ function DeliveryPartnerEarnings() {
             (item) => String(item.orderId) === String(orderId)
         );
 
-        if (selected) {
-            const info = getOrderDepositInfo(selected);
-            setAmount(info.remaining.toFixed(2));
-        } else {
-            setAmount("");
-        }
+        setAmount(
+            selected
+                ? getOrderDepositInfo(selected).remaining.toFixed(2)
+                : ""
+        );
     };
 
     const handleDepositSubmit = async (event) => {
@@ -264,37 +262,75 @@ function DeliveryPartnerEarnings() {
 
         if (depositAmount > selectedOrderRemaining + 0.001) {
             setError(
-                `You can deposit a maximum of ${formatCurrency(
-                    selectedOrderRemaining
-                )} for this order.`
+                `Maximum deposit amount is ${formatCurrency(selectedOrderRemaining)}.`
             );
             return;
         }
 
-        if (
-            ["UPI", "BANK_TRANSFER"].includes(depositMethod) &&
-            !transactionReference.trim()
-        ) {
-            setError("Please enter the transaction reference.");
+        if (depositMethod === "UPI") {
+            if (!transactionReference.trim()) {
+                setError("Please enter the UPI transaction reference.");
+                return;
+            }
+
+            if (
+                !upiId.trim() ||
+                !/^[^@\s]+@[^@\s]+$/.test(upiId.trim())
+            ) {
+                setError("Please enter a valid sender UPI ID.");
+                return;
+            }
+        }
+
+        if (depositMethod === "BANK_TRANSFER") {
+            if (!transactionReference.trim()) {
+                setError("Please enter the bank transaction reference or UTR.");
+                return;
+            }
+
+            if (!accountHolderName.trim()) {
+                setError("Please enter the bank account holder name.");
+                return;
+            }
+        }
+
+        // Backend-supported method values only.
+        if (!["CASH", "UPI", "BANK_TRANSFER"].includes(depositMethod)) {
+            setError("Please select a valid deposit method.");
             return;
         }
 
         try {
             setSubmitting(true);
 
+            // IMPORTANT:
+            // These property names must match CodDepositRequest.java.
+            const payload = {
+                orderId: Number(selectedOrderId),
+                amount: depositAmount,
+                depositMethod: depositMethod,
+
+                senderUpiId:
+                    depositMethod === "UPI"
+                        ? upiId.trim()
+                        : null,
+
+                bankAccountHolderName:
+                    depositMethod === "BANK_TRANSFER"
+                        ? accountHolderName.trim()
+                        : null,
+
+                transactionReference:
+                    depositMethod === "CASH"
+                        ? null
+                        : transactionReference.trim(),
+            };
+
             await requestJson(
                 `${API_BASE_URL}/api/delivery-partners/cod-deposits`,
                 {
                     method: "POST",
-                    body: JSON.stringify({
-                        orderId: Number(selectedOrderId),
-                        amount: depositAmount,
-                        depositMethod,
-                        transactionReference:
-                            depositMethod === "CASH"
-                                ? null
-                                : transactionReference.trim(),
-                    }),
+                    body: JSON.stringify(payload),
                 }
             );
 
@@ -305,13 +341,11 @@ function DeliveryPartnerEarnings() {
             setSelectedOrderId("");
             setAmount("");
             setDepositMethod("CASH");
-            setTransactionReference("");
+            resetPaymentFields();
 
             await fetchData();
         } catch (err) {
-            setError(
-                err.message || "Unable to submit COD deposit."
-            );
+            setError(err.message || "Unable to submit COD deposit.");
         } finally {
             setSubmitting(false);
         }
@@ -326,7 +360,6 @@ function DeliveryPartnerEarnings() {
                     <div className="loading-spinner"></div>
                     <p>Loading your earnings...</p>
                 </div>
-
                 <style>{pageStyles}</style>
             </div>
         );
@@ -336,44 +369,30 @@ function DeliveryPartnerEarnings() {
         <div className="earnings-page">
             <style>{pageStyles}</style>
 
-            {/* NAVIGATION */}
             <nav className="earnings-navbar">
                 <Link to="/delivery/dashboard" className="brand-logo">
-                    
-                    <span>
-                      ♨️ Food <span className="brand-highlight">Xpress</span>
-                    </span>
+                    <span>♨️ Food <span className="brand-highlight">Xpress</span></span>
                 </Link>
 
-                <div className="navbar-right">
-                    <Link
-                        to="/delivery/dashboard"
-                        className="back-dashboard-btn"
-                    >
-                        <span>←</span> Back to Dashboard
-                    </Link>
-                </div>
+                <Link to="/delivery/dashboard" className="back-dashboard-btn">
+                    ← Back to Dashboard
+                </Link>
             </nav>
 
             <main className="earnings-container">
-                {/* PAGE HEADING */}
                 <div className="page-heading">
                     <div>
-                        <div className="heading-label">
-                            DELIVERY PARTNER
-                        </div>
-
+                        <div className="heading-label">DELIVERY PARTNER</div>
                         <h1>My Earnings</h1>
-
                         <p>
-                            Track your delivery earnings, payouts and COD
-                            deposits.
+                            Track your delivery earnings, payouts and COD deposits.
                         </p>
                     </div>
 
                     <button
                         className="refresh-button"
                         onClick={fetchData}
+                        disabled={loading}
                     >
                         ↻ Refresh
                     </button>
@@ -381,71 +400,40 @@ function DeliveryPartnerEarnings() {
 
                 {error && (
                     <div className="alert-box alert-error">
-                        <span>⚠</span>
-                        {error}
+                        ⚠ {error}
                     </div>
                 )}
 
                 {success && (
                     <div className="alert-box alert-success">
-                        <span>✓</span>
-                        {success}
+                        ✓ {success}
                     </div>
                 )}
 
                 {earnings && (
                     <>
-                        {/* EARNINGS SUMMARY */}
                         <section className="summary-grid">
-                            <div className="summary-card">
-                                <div className="summary-icon">₹</div>
-                                <div className="summary-label">
-                                    Total Earnings
+                            {[
+                                ["₹", "Total Earnings", earnings.totalEarnings],
+                                ["◷", "Pending Payout", earnings.pendingPayout],
+                                ["✓", "Paid Payout", earnings.paidPayout],
+                                ["💵", "Total COD Collected", earnings.totalCodCollected],
+                            ].map(([icon, label, value]) => (
+                                <div className="summary-card" key={label}>
+                                    <div className="summary-icon">{icon}</div>
+                                    <div className="summary-label">{label}</div>
+                                    <div className="summary-value">
+                                        {formatCurrency(value)}
+                                    </div>
                                 </div>
-                                <div className="summary-value">
-                                    {formatCurrency(earnings.totalEarnings)}
-                                </div>
-                            </div>
-
-                            <div className="summary-card">
-                                <div className="summary-icon">◷</div>
-                                <div className="summary-label">
-                                    Pending Payout
-                                </div>
-                                <div className="summary-value">
-                                    {formatCurrency(earnings.pendingPayout)}
-                                </div>
-                            </div>
-
-                            <div className="summary-card">
-                                <div className="summary-icon">✓</div>
-                                <div className="summary-label">
-                                    Paid Payout
-                                </div>
-                                <div className="summary-value">
-                                    {formatCurrency(earnings.paidPayout)}
-                                </div>
-                            </div>
-
-                            <div className="summary-card">
-                                <div className="summary-icon">💵</div>
-                                <div className="summary-label">
-                                    Total COD Collected
-                                </div>
-                                <div className="summary-value">
-                                    {formatCurrency(earnings.totalCodCollected)}
-                                </div>
-                            </div>
+                            ))}
                         </section>
 
-                        {/* PAYMENT BREAKDOWN */}
                         <section className="content-card">
                             <div className="section-heading">
                                 <div>
                                     <h2>Delivery Payment Breakdown</h2>
-                                    <p>
-                                        Your completed delivery payment details.
-                                    </p>
+                                    <p>Your completed delivery payment details.</p>
                                 </div>
                             </div>
 
@@ -464,9 +452,7 @@ function DeliveryPartnerEarnings() {
                                     <span className="breakdown-icon">💳</span>
                                     <div>
                                         <p>Online Payments</p>
-                                        <h3>
-                                            {earnings.onlineOrders || 0}
-                                        </h3>
+                                        <h3>{earnings.onlineOrders || 0}</h3>
                                     </div>
                                 </div>
 
@@ -474,19 +460,13 @@ function DeliveryPartnerEarnings() {
                                     <span className="breakdown-icon">💵</span>
                                     <div>
                                         <p>Cash on Delivery</p>
-                                        <h3>
-                                            {earnings.codOrders || 0}
-                                        </h3>
+                                        <h3>{earnings.codOrders || 0}</h3>
                                     </div>
                                 </div>
                             </div>
                         </section>
 
-                        {/* COD DEPOSIT MANAGEMENT */}
-                        <section
-                            id="cod-deposits"
-                            className="content-card cod-section"
-                        >
+                        <section id="cod-deposits" className="content-card cod-section">
                             <div className="section-heading">
                                 <div>
                                     <span className="section-eyebrow">
@@ -494,26 +474,22 @@ function DeliveryPartnerEarnings() {
                                     </span>
                                     <h2>COD Deposit Management</h2>
                                     <p>
-                                        Submit the cash collected from customers
-                                        to Food Xpress.
+                                        Submit the cash collected from customers to Food Xpress.
                                     </p>
                                 </div>
-
                                 <span className="cod-section-icon">💰</span>
                             </div>
 
                             <div className="information-banner">
-                                <span className="info-icon">ℹ</span>
+                                ℹ
                                 <p>
-                                    Deposit the COD amount at the Food Xpress
-                                    office or transfer it to the official
-                                    Food Xpress account through UPI or bank
-                                    transfer. Your submission will remain
-                                    pending until an admin verifies receipt.
+                                    Deposit COD cash at the Food Xpress office or transfer it
+                                    to the official Food Xpress account through UPI or bank
+                                    transfer. Your submission remains pending until an admin
+                                    verifies receipt.
                                 </p>
                             </div>
 
-                            {/* COD SUMMARY */}
                             <div className="cod-summary-grid">
                                 <div className="cod-summary-card cod-remaining">
                                     <span>COD Amount to Deposit</span>
@@ -538,17 +514,12 @@ function DeliveryPartnerEarnings() {
                                 </div>
                             </div>
 
-                            {/* DEPOSIT FORM - ALWAYS VISIBLE */}
                             <div className="deposit-form-container">
                                 <div className="form-heading">
                                     <div>
                                         <h3>Submit a COD Deposit</h3>
-                                        <p>
-                                            Enter the order and deposit details
-                                            below.
-                                        </p>
+                                        <p>Enter the order and deposit details below.</p>
                                     </div>
-
                                     <span className="form-heading-icon">🧾</span>
                                 </div>
 
@@ -556,13 +527,12 @@ function DeliveryPartnerEarnings() {
                                     <div className="no-cod-banner">
                                         <span>✓</span>
                                         <div>
-                                            <strong>No COD amount currently pending</strong>
+                                            <strong>
+                                                No COD amount currently pending
+                                            </strong>
                                             <p>
-                                                The form is ready. It will become
-                                                active when you complete a COD
-                                                delivery with cash to deposit.
-                                                You cannot submit a duplicate or
-                                                unnecessary deposit.
+                                                The form will become active when you complete
+                                                a COD delivery with cash to deposit.
                                             </p>
                                         </div>
                                     </div>
@@ -593,8 +563,7 @@ function DeliveryPartnerEarnings() {
                                                         key={item.orderId}
                                                         value={item.orderId}
                                                     >
-                                                        Order #{item.orderId} —
-                                                        Remaining:{" "}
+                                                        Order #{item.orderId} — Remaining:{" "}
                                                         {formatCurrency(
                                                             getOrderDepositInfo(item).remaining
                                                         )}
@@ -612,27 +581,21 @@ function DeliveryPartnerEarnings() {
                                                 id="depositAmount"
                                                 type="number"
                                                 min="0.01"
-                                                max={
-                                                    selectedOrderRemaining || undefined
-                                                }
+                                                max={selectedOrderRemaining || undefined}
                                                 step="0.01"
                                                 value={amount}
                                                 onChange={(event) =>
                                                     setAmount(event.target.value)
                                                 }
                                                 placeholder="Enter deposit amount"
-                                                disabled={
-                                                    !selectedEarning || submitting
-                                                }
+                                                disabled={!selectedEarning || submitting}
                                                 required
                                             />
 
                                             {selectedEarning && (
                                                 <small className="field-help">
                                                     Maximum amount:{" "}
-                                                    {formatCurrency(
-                                                        selectedOrderRemaining
-                                                    )}
+                                                    {formatCurrency(selectedOrderRemaining)}
                                                 </small>
                                             )}
                                         </div>
@@ -646,14 +609,10 @@ function DeliveryPartnerEarnings() {
                                                 id="depositMethod"
                                                 value={depositMethod}
                                                 onChange={(event) => {
-                                                    setDepositMethod(
-                                                        event.target.value
-                                                    );
-                                                    setTransactionReference("");
+                                                    setDepositMethod(event.target.value);
+                                                    resetPaymentFields();
                                                 }}
-                                                disabled={
-                                                    !hasEligibleOrder || submitting
-                                                }
+                                                disabled={!hasEligibleOrder || submitting}
                                             >
                                                 <option value="CASH">
                                                     Cash Deposit at Food Xpress
@@ -667,46 +626,106 @@ function DeliveryPartnerEarnings() {
                                             </select>
                                         </div>
 
-                                        {depositMethod !== "CASH" && (
-                                            <div className="form-group">
-                                                <label htmlFor="transactionReference">
-                                                    Transaction Reference
-                                                </label>
+                                        {depositMethod === "UPI" && (
+                                            <>
+                                                <div className="form-group">
+                                                    <label htmlFor="upiId">
+                                                        Sender UPI ID
+                                                    </label>
 
-                                                <input
-                                                    id="transactionReference"
-                                                    type="text"
-                                                    value={transactionReference}
-                                                    onChange={(event) =>
-                                                        setTransactionReference(
-                                                            event.target.value
-                                                        )
-                                                    }
-                                                    placeholder="Enter UTR / UPI reference"
-                                                    maxLength={120}
-                                                    disabled={
-                                                        !hasEligibleOrder ||
-                                                        submitting
-                                                    }
-                                                    required
-                                                />
-                                            </div>
+                                                    <input
+                                                        id="upiId"
+                                                        type="text"
+                                                        value={upiId}
+                                                        onChange={(event) =>
+                                                            setUpiId(event.target.value)
+                                                        }
+                                                        placeholder="Example: name@okaxis"
+                                                        maxLength={120}
+                                                        disabled={!hasEligibleOrder || submitting}
+                                                        required
+                                                    />
+                                                </div>
+
+                                                <div className="form-group">
+                                                    <label htmlFor="transactionReference">
+                                                        UPI Transaction Reference
+                                                    </label>
+
+                                                    <input
+                                                        id="transactionReference"
+                                                        type="text"
+                                                        value={transactionReference}
+                                                        onChange={(event) =>
+                                                            setTransactionReference(
+                                                                event.target.value
+                                                            )
+                                                        }
+                                                        placeholder="Enter UPI transaction ID"
+                                                        maxLength={120}
+                                                        disabled={!hasEligibleOrder || submitting}
+                                                        required
+                                                    />
+                                                </div>
+                                            </>
+                                        )}
+
+                                        {depositMethod === "BANK_TRANSFER" && (
+                                            <>
+                                                <div className="form-group">
+                                                    <label htmlFor="accountHolderName">
+                                                        Bank Account Holder Name
+                                                    </label>
+
+                                                    <input
+                                                        id="accountHolderName"
+                                                        type="text"
+                                                        value={accountHolderName}
+                                                        onChange={(event) =>
+                                                            setAccountHolderName(
+                                                                event.target.value
+                                                            )
+                                                        }
+                                                        placeholder="Enter account holder name"
+                                                        maxLength={150}
+                                                        disabled={!hasEligibleOrder || submitting}
+                                                        required
+                                                    />
+                                                </div>
+
+                                                <div className="form-group">
+                                                    <label htmlFor="transactionReference">
+                                                        Bank Transaction Reference / UTR
+                                                    </label>
+
+                                                    <input
+                                                        id="transactionReference"
+                                                        type="text"
+                                                        value={transactionReference}
+                                                        onChange={(event) =>
+                                                            setTransactionReference(
+                                                                event.target.value
+                                                            )
+                                                        }
+                                                        placeholder="Enter UTR number"
+                                                        maxLength={120}
+                                                        disabled={!hasEligibleOrder || submitting}
+                                                        required
+                                                    />
+                                                </div>
+                                            </>
                                         )}
                                     </div>
 
                                     <div className="form-footer">
                                         <div className="form-note">
-                                            <span>🔒</span>
-                                            Your submission will be reviewed
-                                            by the admin.
+                                            🔒 Your submission will be reviewed by the admin.
                                         </div>
 
                                         <button
                                             type="submit"
                                             className="submit-deposit-button"
-                                            disabled={
-                                                submitting || !hasEligibleOrder
-                                            }
+                                            disabled={submitting || !hasEligibleOrder}
                                         >
                                             {submitting
                                                 ? "Submitting..."
@@ -717,14 +736,12 @@ function DeliveryPartnerEarnings() {
                             </div>
                         </section>
 
-                        {/* COD DEPOSIT HISTORY */}
                         <section className="content-card">
                             <div className="section-heading">
                                 <div>
                                     <h2>COD Deposit History</h2>
                                     <p>
-                                        Track all your deposit submissions and
-                                        admin verification updates.
+                                        Track your deposit submissions and admin verification updates.
                                     </p>
                                 </div>
                             </div>
@@ -734,8 +751,7 @@ function DeliveryPartnerEarnings() {
                                     <div className="empty-icon">🧾</div>
                                     <h3>No deposits submitted yet</h3>
                                     <p>
-                                        Your COD deposit submissions will appear
-                                        here after you submit them.
+                                        Your COD deposit submissions will appear here.
                                     </p>
                                 </div>
                             ) : (
@@ -748,6 +764,8 @@ function DeliveryPartnerEarnings() {
                                                 <th>Date</th>
                                                 <th>Amount</th>
                                                 <th>Method</th>
+                                                <th>UPI ID</th>
+                                                <th>Account Holder</th>
                                                 <th>Reference</th>
                                                 <th>Status</th>
                                                 <th>Admin Note</th>
@@ -759,17 +777,20 @@ function DeliveryPartnerEarnings() {
                                                 <tr key={deposit.id}>
                                                     <td>#{deposit.id}</td>
                                                     <td>#{deposit.orderId}</td>
-                                                    <td>
-                                                        {formatDate(deposit.submittedAt)}
-                                                    </td>
+                                                    <td>{formatDate(deposit.submittedAt)}</td>
                                                     <td>
                                                         <strong>
                                                             {formatCurrency(deposit.amount)}
                                                         </strong>
                                                     </td>
+                                                    <td>{deposit.depositMethod}</td>
+
+                                                    {/* Backend response field names */}
+                                                    <td>{deposit.senderUpiId || "—"}</td>
                                                     <td>
-                                                        {deposit.depositMethod}
+                                                        {deposit.bankAccountHolderName || "—"}
                                                     </td>
+
                                                     <td>
                                                         {deposit.transactionReference || "—"}
                                                     </td>
@@ -782,9 +803,7 @@ function DeliveryPartnerEarnings() {
                                                             {deposit.status}
                                                         </span>
                                                     </td>
-                                                    <td>
-                                                        {deposit.adminNote || "—"}
-                                                    </td>
+                                                    <td>{deposit.adminNote || "—"}</td>
                                                 </tr>
                                             ))}
                                         </tbody>
@@ -793,26 +812,22 @@ function DeliveryPartnerEarnings() {
                             )}
                         </section>
 
-                        {/* DELIVERY EARNINGS */}
                         <section className="content-card">
                             <div className="section-heading">
                                 <div>
                                     <h2>Recent Delivery Earnings</h2>
                                     <p>
-                                        Your earnings for successfully completed
-                                        deliveries.
+                                        Your earnings for successfully completed deliveries.
                                     </p>
                                 </div>
                             </div>
 
-                            {!earnings.earnings ||
-                            earnings.earnings.length === 0 ? (
+                            {!earnings.earnings || earnings.earnings.length === 0 ? (
                                 <div className="empty-state">
                                     <div className="empty-icon">📦</div>
                                     <h3>No earnings yet</h3>
                                     <p>
-                                        Your earnings will appear here after you
-                                        successfully complete deliveries.
+                                        Your earnings will appear here after you complete deliveries.
                                     </p>
                                 </div>
                             ) : (
@@ -856,8 +871,7 @@ function DeliveryPartnerEarnings() {
                                                         </span>
                                                     </td>
                                                     <td>
-                                                        {item.codSettlementStatus ===
-                                                        "NOT_APPLICABLE"
+                                                        {item.codSettlementStatus === "NOT_APPLICABLE"
                                                             ? "—"
                                                             : item.codSettlementStatus || "—"}
                                                     </td>
@@ -869,38 +883,31 @@ function DeliveryPartnerEarnings() {
                             )}
                         </section>
 
-                        {/* IMPORTANT INFORMATION */}
                         <section className="content-card important-section">
                             <h2>ⓘ Important Information</h2>
 
                             <div className="important-item">
                                 <span>1</span>
                                 <p>
-                                    Your delivery earning is recorded after an
-                                    order is successfully delivered. COD cash
-                                    collected from customers is displayed
-                                    separately and is not added to your delivery
-                                    earnings.
+                                    Your delivery earning is recorded after an order is
+                                    successfully delivered. COD cash collected from customers
+                                    is displayed separately and is not added to your earnings.
                                 </p>
                             </div>
 
                             <div className="important-item">
                                 <span>2</span>
                                 <p>
-                                    A pending deposit means Food Xpress has
-                                    received your submission but an admin has
-                                    not verified it yet. Verified deposits
-                                    reduce the COD amount you still need to
-                                    deposit.
+                                    Pending deposits are awaiting admin verification. Verified
+                                    deposits reduce the COD amount you still need to deposit.
                                 </p>
                             </div>
 
                             <div className="important-item">
                                 <span>3</span>
                                 <p>
-                                    Your delivery payout and COD deposit
-                                    settlement are separate records. A verified
-                                    COD deposit does not automatically mark
+                                    Your delivery payout and COD deposit settlement are separate
+                                    records. A verified COD deposit does not automatically mark
                                     your delivery earning as paid.
                                 </p>
                             </div>
@@ -909,12 +916,10 @@ function DeliveryPartnerEarnings() {
                 )}
             </main>
 
-            {/* FOOTER */}
             <footer className="earnings-footer">
                 <Link to="/delivery/dashboard" className="footer-brand">
                     ♨ Food <span>Xpress</span>
                 </Link>
-
                 <p>
                     © {new Date().getFullYear()} Food Xpress. All rights reserved.
                 </p>
@@ -924,9 +929,7 @@ function DeliveryPartnerEarnings() {
 }
 
 const pageStyles = `
-    * {
-        box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     .earnings-page {
         min-height: 100vh;
@@ -947,44 +950,29 @@ const pageStyles = `
         align-items: center;
         gap: 16px;
         flex-wrap: wrap;
-        box-shadow: 0 3px 14px rgba(30, 10, 70, 0.18);
+        box-shadow: 0 3px 14px rgba(30,10,70,.18);
     }
 
     .brand-logo {
         display: inline-flex;
         align-items: center;
-        gap: 9px;
         color: white;
         text-decoration: none;
         font-size: 24px;
         font-weight: 800;
-        letter-spacing: -0.5px;
     }
 
-    .brand-icon {
-        font-size: 28px;
-    }
-
-    .brand-highlight {
-        color: #d9bdff;
-    }
-
-    .navbar-right {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-    }
+    .brand-highlight { color: #d9bdff; }
 
     .back-dashboard-btn {
         color: white;
         text-decoration: none;
-        background: rgba(255,255,255,0.13);
-        border: 1px solid rgba(255,255,255,0.25);
+        background: rgba(255,255,255,.13);
+        border: 1px solid rgba(255,255,255,.25);
         padding: 10px 16px;
         border-radius: 8px;
         font-size: 14px;
         font-weight: 600;
-        transition: 0.2s;
     }
 
     .back-dashboard-btn:hover {
@@ -1017,7 +1005,7 @@ const pageStyles = `
 
     .page-heading h1 {
         color: #351078;
-        font-size: clamp(25px, 4vw, 34px);
+        font-size: clamp(25px,4vw,34px);
         margin: 0 0 8px;
         font-weight: 800;
     }
@@ -1029,36 +1017,35 @@ const pageStyles = `
         font-size: 14px;
     }
 
-    .refresh-button {
+    .refresh-button, .submit-deposit-button {
         background: #641bc2;
         color: white;
         border: none;
-        padding: 11px 19px;
+        padding: 12px 19px;
         border-radius: 8px;
         cursor: pointer;
         font-weight: 700;
-        font-size: 14px;
-        transition: 0.2s;
     }
 
-    .refresh-button:hover {
+    .refresh-button:hover, .submit-deposit-button:hover:not(:disabled) {
         background: #48118f;
-        transform: translateY(-1px);
     }
+
+    .refresh-button:disabled { opacity: .6; cursor: not-allowed; }
 
     .summary-grid {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(4,minmax(0,1fr));
         gap: 17px;
         margin-bottom: 23px;
     }
 
-    .summary-card {
+    .summary-card, .content-card {
         background: white;
         border: 1px solid #e8dcfa;
         border-radius: 13px;
         padding: 21px;
-        box-shadow: 0 4px 14px rgba(53,16,120,0.055);
+        box-shadow: 0 4px 14px rgba(53,16,120,.055);
         min-width: 0;
     }
 
@@ -1072,32 +1059,19 @@ const pageStyles = `
         background: #f0e5ff;
         color: #641bc2;
         font-size: 20px;
-        font-weight: 800;
         margin-bottom: 14px;
     }
 
-    .summary-label {
-        color: #766b87;
-        font-size: 13px;
-        margin-bottom: 9px;
-    }
+    .summary-label { color: #766b87; font-size: 13px; margin-bottom: 9px; }
 
     .summary-value {
-        font-size: clamp(19px, 2.5vw, 26px);
+        font-size: clamp(19px,2.5vw,26px);
         font-weight: 800;
         color: #351078;
         overflow-wrap: anywhere;
     }
 
-    .content-card {
-        background: white;
-        border: 1px solid #e8dcfa;
-        border-radius: 14px;
-        padding: 24px;
-        margin-bottom: 22px;
-        box-shadow: 0 4px 14px rgba(53,16,120,0.055);
-        min-width: 0;
-    }
+    .content-card { margin-bottom: 22px; }
 
     .section-heading {
         display: flex;
@@ -1107,12 +1081,11 @@ const pageStyles = `
         margin-bottom: 20px;
     }
 
-    .section-heading h2,
-    .important-section h2 {
+    .section-heading h2, .important-section h2 {
         color: #351078;
         font-size: 20px;
-        font-weight: 800;
         margin: 0 0 7px;
+        font-weight: 800;
     }
 
     .section-heading p {
@@ -1124,7 +1097,7 @@ const pageStyles = `
 
     .breakdown-grid {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(3,minmax(0,1fr));
         gap: 15px;
     }
 
@@ -1136,7 +1109,6 @@ const pageStyles = `
         border: 1px solid #eee4ff;
         padding: 17px;
         border-radius: 11px;
-        min-width: 0;
     }
 
     .breakdown-icon {
@@ -1151,18 +1123,8 @@ const pageStyles = `
         font-size: 21px;
     }
 
-    .breakdown-item p {
-        color: #766b87;
-        font-size: 12px;
-        margin: 0 0 7px;
-    }
-
-    .breakdown-item h3 {
-        color: #351078;
-        font-size: 22px;
-        margin: 0;
-        font-weight: 800;
-    }
+    .breakdown-item p { color: #766b87; font-size: 12px; margin: 0 0 7px; }
+    .breakdown-item h3 { color: #351078; font-size: 22px; margin: 0; }
 
     .section-eyebrow {
         color: #8655c8;
@@ -1182,7 +1144,6 @@ const pageStyles = `
         background: #f0e5ff;
         border-radius: 12px;
         font-size: 24px;
-        flex-shrink: 0;
     }
 
     .information-banner {
@@ -1194,12 +1155,7 @@ const pageStyles = `
         border: 1px solid #e5d6ff;
         border-radius: 10px;
         margin-bottom: 20px;
-    }
-
-    .info-icon {
         color: #641bc2;
-        font-size: 20px;
-        font-weight: 800;
     }
 
     .information-banner p {
@@ -1211,7 +1167,7 @@ const pageStyles = `
 
     .cod-summary-grid {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(3,minmax(0,1fr));
         gap: 14px;
         margin-bottom: 25px;
     }
@@ -1222,39 +1178,18 @@ const pageStyles = `
         display: flex;
         flex-direction: column;
         gap: 8px;
-        min-width: 0;
         border: 1px solid #e9ddff;
         background: #fbf9ff;
+        min-width: 0;
     }
 
-    .cod-summary-card span {
-        color: #766b87;
-        font-size: 12px;
-        font-weight: 600;
-    }
+    .cod-summary-card span { color: #766b87; font-size: 12px; font-weight: 600; }
+    .cod-summary-card strong { color: #351078; font-size: clamp(20px,2.5vw,25px); overflow-wrap: anywhere; }
+    .cod-summary-card small { color: #8b8099; font-size: 11px; }
 
-    .cod-summary-card strong {
-        color: #351078;
-        font-size: clamp(20px, 2.5vw, 25px);
-        overflow-wrap: anywhere;
-    }
-
-    .cod-summary-card small {
-        color: #8b8099;
-        font-size: 11px;
-    }
-
-    .cod-remaining {
-        border-left: 4px solid #641bc2;
-    }
-
-    .cod-pending {
-        border-left: 4px solid #d69b22;
-    }
-
-    .cod-verified {
-        border-left: 4px solid #16a34a;
-    }
+    .cod-remaining { border-left: 4px solid #641bc2; }
+    .cod-pending { border-left: 4px solid #d69b22; }
+    .cod-verified { border-left: 4px solid #16a34a; }
 
     .deposit-form-container {
         background: #fcfaff;
@@ -1267,26 +1202,12 @@ const pageStyles = `
         display: flex;
         justify-content: space-between;
         align-items: center;
-        gap: 15px;
         margin-bottom: 20px;
     }
 
-    .form-heading h3 {
-        color: #351078;
-        font-size: 18px;
-        margin: 0 0 6px;
-        font-weight: 800;
-    }
-
-    .form-heading p {
-        color: #82758f;
-        font-size: 13px;
-        margin: 0;
-    }
-
-    .form-heading-icon {
-        font-size: 27px;
-    }
+    .form-heading h3 { color: #351078; font-size: 18px; margin: 0 0 6px; }
+    .form-heading p { color: #82758f; font-size: 13px; margin: 0; }
+    .form-heading-icon { font-size: 27px; }
 
     .no-cod-banner {
         display: flex;
@@ -1298,35 +1219,17 @@ const pageStyles = `
         margin-bottom: 20px;
     }
 
-    .no-cod-banner > span {
-        color: #16803b;
-        font-size: 20px;
-        font-weight: 800;
-    }
-
-    .no-cod-banner strong {
-        display: block;
-        color: #166534;
-        font-size: 13px;
-        margin-bottom: 5px;
-    }
-
-    .no-cod-banner p {
-        color: #477357;
-        font-size: 12px;
-        line-height: 1.6;
-        margin: 0;
-    }
+    .no-cod-banner > span { color: #16803b; font-size: 20px; }
+    .no-cod-banner strong { display: block; color: #166534; font-size: 13px; margin-bottom: 5px; }
+    .no-cod-banner p { color: #477357; font-size: 12px; line-height: 1.6; margin: 0; }
 
     .form-grid {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(2,minmax(0,1fr));
         gap: 18px;
     }
 
-    .form-group {
-        min-width: 0;
-    }
+    .form-group { min-width: 0; }
 
     .form-group label {
         display: block;
@@ -1336,8 +1239,7 @@ const pageStyles = `
         margin-bottom: 8px;
     }
 
-    .form-group input,
-    .form-group select {
+    .form-group input, .form-group select {
         display: block;
         width: 100%;
         min-height: 44px;
@@ -1348,28 +1250,20 @@ const pageStyles = `
         color: #351078;
         outline: none;
         font-size: 14px;
-        transition: border-color 0.2s, box-shadow 0.2s;
     }
 
-    .form-group input:focus,
-    .form-group select:focus {
+    .form-group input:focus, .form-group select:focus {
         border-color: #641bc2;
-        box-shadow: 0 0 0 3px rgba(100,27,194,0.1);
+        box-shadow: 0 0 0 3px rgba(100,27,194,.1);
     }
 
-    .form-group input:disabled,
-    .form-group select:disabled {
+    .form-group input:disabled, .form-group select:disabled {
         background: #f0edf4;
         color: #999;
         cursor: not-allowed;
     }
 
-    .field-help {
-        display: block;
-        color: #82758f;
-        font-size: 11px;
-        margin-top: 6px;
-    }
+    .field-help { display: block; color: #82758f; font-size: 11px; margin-top: 6px; }
 
     .form-footer {
         display: flex;
@@ -1380,35 +1274,9 @@ const pageStyles = `
         margin-top: 23px;
     }
 
-    .form-note {
-        color: #766b87;
-        font-size: 12px;
-        display: flex;
-        align-items: center;
-        gap: 7px;
-    }
-
-    .submit-deposit-button {
-        background: #641bc2;
-        color: white;
-        border: none;
-        border-radius: 8px;
-        padding: 13px 20px;
-        font-size: 13px;
-        font-weight: 800;
-        cursor: pointer;
-        transition: 0.2s;
-    }
-
-    .submit-deposit-button:hover:not(:disabled) {
-        background: #48118f;
-        transform: translateY(-1px);
-    }
-
-    .submit-deposit-button:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
-    }
+    .form-note { color: #766b87; font-size: 12px; }
+    .submit-deposit-button { padding: 13px 20px; font-size: 13px; }
+    .submit-deposit-button:disabled { opacity: .5; cursor: not-allowed; }
 
     .table-wrapper {
         width: 100%;
@@ -1419,7 +1287,7 @@ const pageStyles = `
 
     .data-table {
         width: 100%;
-        min-width: 850px;
+        min-width: 1100px;
         border-collapse: collapse;
         text-align: left;
     }
@@ -1441,13 +1309,8 @@ const pageStyles = `
         vertical-align: middle;
     }
 
-    .data-table tbody tr:hover {
-        background: #fcfaff;
-    }
-
-    .data-table tbody tr:last-child td {
-        border-bottom: none;
-    }
+    .data-table tbody tr:hover { background: #fcfaff; }
+    .data-table tbody tr:last-child td { border-bottom: none; }
 
     .status-badge {
         display: inline-block;
@@ -1458,20 +1321,9 @@ const pageStyles = `
         white-space: nowrap;
     }
 
-    .status-success {
-        background: #dcfce7;
-        color: #166534;
-    }
-
-    .status-danger {
-        background: #fee2e2;
-        color: #991b1b;
-    }
-
-    .status-pending {
-        background: #fff3cd;
-        color: #856404;
-    }
+    .status-success { background: #dcfce7; color: #166534; }
+    .status-danger { background: #fee2e2; color: #991b1b; }
+    .status-pending { background: #fff3cd; color: #856404; }
 
     .empty-state {
         text-align: center;
@@ -1481,27 +1333,11 @@ const pageStyles = `
         border-radius: 10px;
     }
 
-    .empty-icon {
-        font-size: 35px;
-        margin-bottom: 10px;
-    }
+    .empty-icon { font-size: 35px; margin-bottom: 10px; }
+    .empty-state h3 { color: #351078; font-size: 16px; margin: 0 0 7px; }
+    .empty-state p { color: #82758f; font-size: 13px; margin: 0; line-height: 1.6; }
 
-    .empty-state h3 {
-        color: #351078;
-        font-size: 16px;
-        margin: 0 0 7px;
-    }
-
-    .empty-state p {
-        color: #82758f;
-        font-size: 13px;
-        margin: 0;
-        line-height: 1.6;
-    }
-
-    .important-section h2 {
-        margin-bottom: 20px;
-    }
+    .important-section h2 { margin-bottom: 20px; }
 
     .important-item {
         display: flex;
@@ -1510,9 +1346,7 @@ const pageStyles = `
         margin-bottom: 14px;
     }
 
-    .important-item:last-child {
-        margin-bottom: 0;
-    }
+    .important-item:last-child { margin-bottom: 0; }
 
     .important-item span {
         width: 25px;
@@ -1528,35 +1362,18 @@ const pageStyles = `
         border-radius: 50%;
     }
 
-    .important-item p {
-        color: #766b87;
-        font-size: 13px;
-        line-height: 1.7;
-        margin: 1px 0 0;
-    }
+    .important-item p { color: #766b87; font-size: 13px; line-height: 1.7; margin: 1px 0 0; }
 
     .alert-box {
         padding: 14px 16px;
         border-radius: 9px;
         margin-bottom: 18px;
-        display: flex;
-        align-items: flex-start;
-        gap: 10px;
         font-size: 13px;
         line-height: 1.6;
     }
 
-    .alert-error {
-        background: #fff0f0;
-        color: #b42318;
-        border: 1px solid #ffd4d4;
-    }
-
-    .alert-success {
-        background: #ecfdf3;
-        color: #166534;
-        border: 1px solid #ccebd5;
-    }
+    .alert-error { background: #fff0f0; color: #b42318; border: 1px solid #ffd4d4; }
+    .alert-success { background: #ecfdf3; color: #166534; border: 1px solid #ccebd5; }
 
     .earnings-footer {
         width: 100%;
@@ -1576,15 +1393,8 @@ const pageStyles = `
         margin-bottom: 8px;
     }
 
-    .footer-brand span {
-        color: #351078;
-    }
-
-    .earnings-footer p {
-        color: #82758f;
-        font-size: 12px;
-        margin: 0;
-    }
+    .footer-brand span { color: #351078; }
+    .earnings-footer p { color: #82758f; font-size: 12px; margin: 0; }
 
     .loading-container {
         min-height: 100vh;
@@ -1602,148 +1412,43 @@ const pageStyles = `
         border: 4px solid #e6d9fa;
         border-top-color: #641bc2;
         border-radius: 50%;
-        animation: earnings-spin 0.8s linear infinite;
+        animation: earnings-spin .8s linear infinite;
     }
 
-    @keyframes earnings-spin {
-        to {
-            transform: rotate(360deg);
-        }
-    }
+    @keyframes earnings-spin { to { transform: rotate(360deg); } }
 
-    /* TABLET */
     @media (max-width: 900px) {
-        .summary-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        .breakdown-grid {
-            grid-template-columns: 1fr;
-        }
-
-        .cod-summary-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
+        .summary-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+        .breakdown-grid { grid-template-columns: 1fr; }
+        .cod-summary-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
     }
 
-    /* MOBILE */
     @media (max-width: 600px) {
-        .earnings-navbar {
-            padding: 13px 4%;
-            min-height: 68px;
-        }
-
-        .brand-logo {
-            font-size: 20px;
-        }
-
-        .brand-icon {
-            font-size: 24px;
-        }
-
-        .back-dashboard-btn {
-            padding: 9px 11px;
-            font-size: 12px;
-        }
-
-        .earnings-container {
-            width: 93%;
-            margin: 22px auto;
-        }
-
-        .page-heading {
-            align-items: flex-start;
-        }
-
-        .page-heading h1 {
-            font-size: 26px;
-        }
-
-        .refresh-button {
-            width: 100%;
-        }
-
-        .summary-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 10px;
-        }
-
-        .summary-card {
-            padding: 15px;
-        }
-
-        .summary-value {
-            font-size: 19px;
-        }
-
-        .summary-label {
-            font-size: 12px;
-        }
-
-        .content-card {
-            padding: 16px;
-            border-radius: 11px;
-        }
-
-        .section-heading h2,
-        .important-section h2 {
-            font-size: 18px;
-        }
-
-        .cod-summary-grid {
-            grid-template-columns: 1fr;
-        }
-
-        .deposit-form-container {
-            padding: 15px;
-        }
-
-        .form-grid {
-            grid-template-columns: 1fr;
-            gap: 15px;
-        }
-
-        .form-footer {
-            align-items: stretch;
-            flex-direction: column;
-        }
-
-        .submit-deposit-button {
-            width: 100%;
-        }
-
-        .form-note {
-            line-height: 1.5;
-        }
-
-        .breakdown-item {
-            padding: 14px;
-        }
-
-        .earnings-footer {
-            padding: 21px 12px;
-        }
+        .earnings-navbar { padding: 13px 4%; min-height: 68px; }
+        .brand-logo { font-size: 20px; }
+        .back-dashboard-btn { padding: 9px 11px; font-size: 12px; }
+        .earnings-container { width: 93%; margin: 22px auto; }
+        .page-heading { align-items: flex-start; }
+        .page-heading h1 { font-size: 26px; }
+        .refresh-button { width: 100%; }
+        .summary-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+        .summary-card { padding: 15px; }
+        .summary-value { font-size: 19px; }
+        .summary-label { font-size: 12px; }
+        .content-card { padding: 16px; border-radius: 11px; }
+        .section-heading h2, .important-section h2 { font-size: 18px; }
+        .cod-summary-grid, .form-grid { grid-template-columns: 1fr; }
+        .deposit-form-container { padding: 15px; }
+        .form-footer { align-items: stretch; flex-direction: column; }
+        .submit-deposit-button { width: 100%; }
+        .breakdown-item { padding: 14px; }
+        .earnings-footer { padding: 21px 12px; }
     }
 
-    /* VERY SMALL MOBILE */
     @media (max-width: 360px) {
-        .summary-grid {
-            grid-template-columns: 1fr;
-        }
-
-        .navbar-right {
-            width: 100%;
-        }
-
-        .back-dashboard-btn {
-            display: block;
-            text-align: center;
-            width: 100%;
-        }
-
-        .brand-logo {
-            font-size: 19px;
-        }
+        .summary-grid { grid-template-columns: 1fr; }
+        .back-dashboard-btn { display: block; text-align: center; width: 100%; }
+        .brand-logo { font-size: 19px; }
     }
 `;
 

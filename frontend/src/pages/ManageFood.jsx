@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -7,7 +8,6 @@ const SERVER_URL = import.meta.env.DEV
 
 const API_URL = `${SERVER_URL}/api/restaurant-owner/food-items`;
 const UPLOAD_URL = `${API_URL}/upload-image`;
-const CATEGORIES_URL = `${API_URL}/categories`;
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 
 const PURPLE = "#641bc2";
@@ -65,16 +65,14 @@ function ManageFood() {
   const navigate = useNavigate();
 
   const [foodItems, setFoodItems] = useState([]);
-  const [categories, setCategories] = useState([]);
-
   const [formData, setFormData] = useState({ ...emptyForm });
+
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [editingId, setEditingId] = useState(null);
   const [viewingItem, setViewingItem] = useState(null);
 
   const [loading, setLoading] = useState(true);
-  const [categoryLoading, setCategoryLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
@@ -97,10 +95,7 @@ function ManageFood() {
     return { Authorization: `Bearer ${token}` };
   }, []);
 
-  // =========================
   // LOAD FOOD ITEMS
-  // =========================
-
   const loadFoodItems = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -133,60 +128,6 @@ function ManageFood() {
     }
   }, [requestHeaders]);
 
-  // =========================
-  // LOAD ADMIN-MANAGED CATEGORIES
-  // =========================
-
-  const loadCategories = useCallback(async () => {
-    setCategoryLoading(true);
-
-    try {
-      const response = await fetch(CATEGORIES_URL, {
-        method: "GET",
-        headers: {
-          ...requestHeaders(),
-          Accept: "application/json",
-        },
-      });
-
-      if (response.status === 401 || response.status === 403) {
-        throw new Error(
-          "You are not authorized to load food categories. Please log in again."
-        );
-      }
-
-      if (!response.ok) {
-        const message = await response.text();
-
-        throw new Error(
-          message || `Unable to load food categories (${response.status}).`
-        );
-      }
-
-      const data = await response.json();
-
-      const validCategories = Array.isArray(data)
-        ? data
-            .map((category) =>
-              typeof category === "string"
-                ? category
-                : category.name
-            )
-            .filter(
-              (name) =>
-                typeof name === "string" && name.trim().length > 0
-            )
-        : [];
-
-      setCategories(validCategories);
-    } catch (err) {
-      setError(err.message || "Unable to load food categories.");
-      setCategories([]);
-    } finally {
-      setCategoryLoading(false);
-    }
-  }, [requestHeaders]);
-
   useEffect(() => {
     if (!getToken()) {
       navigate("/restaurant-owner/login");
@@ -194,8 +135,7 @@ function ManageFood() {
     }
 
     loadFoodItems();
-    loadCategories();
-  }, [navigate, loadFoodItems, loadCategories]);
+  }, [navigate, loadFoodItems]);
 
   useEffect(() => {
     return () => {
@@ -214,10 +154,7 @@ function ManageFood() {
     }));
   }
 
-  // =========================
   // IMAGE SELECTION
-  // =========================
-
   function handleImageChange(event) {
     const file = event.target.files?.[0];
 
@@ -248,10 +185,7 @@ function ManageFood() {
     setPreviewUrl(URL.createObjectURL(file));
   }
 
-  // =========================
   // RESET FORM
-  // =========================
-
   function resetForm() {
     if (previewUrl.startsWith("blob:")) {
       URL.revokeObjectURL(previewUrl);
@@ -266,10 +200,7 @@ function ManageFood() {
     if (fileInput) fileInput.value = "";
   }
 
-  // =========================
   // UPLOAD IMAGE
-  // =========================
-
   async function uploadSelectedImage() {
     if (!selectedFile) return formData.imageUrl;
 
@@ -313,10 +244,7 @@ function ManageFood() {
     }
   }
 
-  // =========================
   // ADD / UPDATE FOOD ITEM
-  // =========================
-
   async function handleSubmit(event) {
     event.preventDefault();
     setError("");
@@ -328,7 +256,7 @@ function ManageFood() {
     }
 
     if (!formData.category.trim()) {
-      setError("Please select a food category.");
+      setError("Please enter the food category.");
       return;
     }
 
@@ -408,10 +336,7 @@ function ManageFood() {
     }
   }
 
-  // =========================
   // EDIT FOOD ITEM
-  // =========================
-
   function handleEdit(item) {
     setError("");
     setSuccess("");
@@ -441,10 +366,7 @@ function ManageFood() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  // =========================
   // DELETE FOOD ITEM
-  // =========================
-
   async function handleDelete(item) {
     const itemId = item.id ?? item.foodItemId;
 
@@ -499,10 +421,7 @@ function ManageFood() {
     }
   }
 
-  // =========================
   // LOGOUT
-  // =========================
-
   function handleLogout() {
     localStorage.removeItem("restaurantOwnerToken");
     localStorage.removeItem("restaurantOwnerName");
@@ -510,10 +429,7 @@ function ManageFood() {
     navigate("/restaurant-owner/login", { replace: true });
   }
 
-  // =========================
   // SEARCH AND FILTER
-  // =========================
-
   const filteredItems = foodItems.filter((item) => {
     const query = search.toLowerCase().trim();
 
@@ -722,7 +638,7 @@ function ManageFood() {
             className="navbar-brand d-flex align-items-center gap-2 me-3"
             style={{ textDecoration: "none" }}
           >
-           ♨️ Food <span style={{ color: "#d9a2ff" }}>Xpress</span>
+            ♨ Food <span style={{ color: "#d9a2ff" }}>Xpress</span>
           </Link>
 
           <div className="d-flex align-items-center gap-2 gap-md-3">
@@ -844,7 +760,7 @@ function ManageFood() {
           </div>
         </section>
 
-        {/* Search bar and Add Item button */}
+        {/* Search and Add Item */}
         <section className="mb-4">
           <div className="d-flex align-items-stretch gap-2 flex-column flex-md-row mb-3">
             <div className="input-group flex-grow-1">
@@ -901,7 +817,7 @@ function ManageFood() {
             </button>
           </div>
 
-          {/* Availability and food-type filters */}
+          {/* Filters */}
           <div className="card p-3 mb-4" style={cardStyle}>
             <div className="d-flex flex-column gap-4">
               <div>
@@ -974,7 +890,7 @@ function ManageFood() {
           </div>
         </section>
 
-        {/* Add and edit form */}
+        {/* Add and Edit Form */}
         {showForm && (
           <section className="card p-3 p-md-4 mb-4" style={cardStyle}>
             <div className="d-flex justify-content-between align-items-center gap-3 flex-wrap mb-4">
@@ -1016,6 +932,7 @@ function ManageFood() {
                   />
                 </div>
 
+                {/* CATEGORY IS NOW A TEXT INPUT */}
                 <div className="col-12 col-md-6">
                   <label
                     className="form-label fw-semibold"
@@ -1023,50 +940,18 @@ function ManageFood() {
                   >
                     Category *
                   </label>
-                  <select
+                  <input
                     id="food-category"
+                    type="text"
                     name="category"
                     value={formData.category}
                     onChange={handleChange}
-                    className="form-select"
+                    placeholder="e.g. Starter, Dessert, Sweet, Main Course"
+                    className="form-control"
                     style={inputStyle}
+                    maxLength={100}
                     required
-                    disabled={categoryLoading}
-                  >
-                    <option value="">
-                      {categoryLoading
-                        ? "Loading categories..."
-                        : categories.length === 0
-                          ? "No categories available"
-                          : "Select category"}
-                    </option>
-
-                    {/* Preserve the item's existing category if it is not
-                        present in the current category response. */}
-                    {formData.category &&
-                      !categories.some(
-                        (category) =>
-                          category.toLowerCase() ===
-                          formData.category.toLowerCase()
-                      ) && (
-                        <option value={formData.category}>
-                          {formData.category}
-                        </option>
-                      )}
-
-                    {categories.map((category) => (
-                      <option key={category} value={category}>
-                        {category}
-                      </option>
-                    ))}
-                  </select>
-
-                  {!categoryLoading && categories.length === 0 && (
-                    <small className="text-danger">
-                      No categories found. Please contact the Admin to add
-                      food categories.
-                    </small>
-                  )}
+                  />
                 </div>
 
                 <div className="col-12 col-md-6">
@@ -1197,7 +1082,7 @@ function ManageFood() {
                   type="submit"
                   className="btn text-white fw-semibold px-4 py-2"
                   style={{ background: PURPLE }}
-                  disabled={saving || uploading || categoryLoading}
+                  disabled={saving || uploading}
                 >
                   {uploading
                     ? "Uploading Image..."
@@ -1225,7 +1110,7 @@ function ManageFood() {
           </section>
         )}
 
-        {/* Food item cards */}
+        {/* Food Item Cards */}
         <section>
           <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
             <div>
@@ -1425,7 +1310,7 @@ function ManageFood() {
           )}
         </section>
 
-        {/* Food details modal */}
+        {/* Food Details Modal */}
         {viewingItem && (
           <div
             className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
