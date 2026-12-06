@@ -1,55 +1,112 @@
 
 package com.example.FoodXpress_backend.service;
 
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
-import jakarta.mail.internet.MimeMessage;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class EmailService {
 
-    @Value("${spring.mail.username}")
-    private String fromEmail;
+    @Value("${resend.api.key}")
+    private String resendApiKey;
+
+    @Value("${resend.from.email}")
+    private String resendFromEmail;
 
     @Value("${foodxpress.admin.email}")
     private String adminEmail;
 
-    private final JavaMailSender mailSender;
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(15))
+            .build();
 
-    public EmailService(JavaMailSender mailSender) {
-        this.mailSender = mailSender;
-    }
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     // =========================================================
-    // GMAIL SMTP EMAIL SENDER
+    // RESEND HTTPS EMAIL SENDER
     // =========================================================
 
-    // PUBLIC: Used by other services, including forgot-password OTP.
     public void sendHtmlEmail(String to, String subject, String html) {
 
         try {
-            MimeMessage message = mailSender.createMimeMessage();
+            if (resendApiKey == null || resendApiKey.isBlank()) {
+                throw new IllegalStateException(
+                        "RESEND_API_KEY is not configured."
+                );
+            }
 
-            MimeMessageHelper helper =
-                    new MimeMessageHelper(message, true, "UTF-8");
+            if (resendFromEmail == null || resendFromEmail.isBlank()) {
+                throw new IllegalStateException(
+                        "RESEND_FROM_EMAIL is not configured."
+                );
+            }
 
-            helper.setFrom(fromEmail);
-            helper.setTo(to);
-            helper.setSubject(subject);
-            helper.setText(html, true);
+            if (to == null || to.isBlank()) {
+                throw new IllegalArgumentException(
+                        "Recipient email address is missing."
+                );
+            }
 
-            mailSender.send(message);
+            Map<String, Object> emailData = Map.of(
+                    "from", resendFromEmail,
+                    "to", List.of(to),
+                    "subject", subject,
+                    "html", html
+            );
 
-            System.out.println("Email successfully sent to: " + to);
+            String requestBody =
+                    objectMapper.writeValueAsString(emailData);
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create("https://api.resend.com/emails"))
+                    .timeout(Duration.ofSeconds(30))
+                    .header("Authorization", "Bearer " + resendApiKey)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(requestBody))
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(
+                    request,
+                    HttpResponse.BodyHandlers.ofString()
+            );
+
+            if (response.statusCode() < 200 ||
+                    response.statusCode() >= 300) {
+
+                throw new RuntimeException(
+                        "Resend email failed. HTTP status: "
+                                + response.statusCode()
+                                + ". Response: "
+                                + response.body()
+                );
+            }
+
+            System.out.println(
+                    "Email successfully accepted by Resend for: " + to
+            );
+
+        } catch (InterruptedException e) {
+
+            Thread.currentThread().interrupt();
+
+            throw new RuntimeException(
+                    "Resend email request was interrupted.", e
+            );
 
         } catch (Exception e) {
+
             throw new RuntimeException(
-                    "Failed to send email through Gmail SMTP: "
-                            + e.getMessage(),
-                    e
+                    "Failed to send email through Resend: "
+                            + e.getMessage(), e
             );
         }
     }
@@ -970,7 +1027,6 @@ public class EmailService {
         );
     }
 
-
     // =========================================================
     // DELIVERY PARTNER REJECTED - PARTNER EMAIL
     // =========================================================
@@ -1112,7 +1168,6 @@ public class EmailService {
                 html
         );
     }
-
 
     // =========================================================
     // HTML ESCAPING - PROTECT EMAIL CONTENT
