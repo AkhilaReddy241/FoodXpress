@@ -73,7 +73,6 @@ public class RestaurantOwnerService {
         String address = required(request.getAddress(), "Address");
         String cuisine = required(request.getCuisine(), "Cuisine");
 
-        // Validate email OTP before saving files or database records
         registrationOtpService.validateVerifiedOtp(
                 email,
                 request.getRegistrationOtp()
@@ -117,16 +116,13 @@ public class RestaurantOwnerService {
             );
         }
 
-        // Validate restaurant photo
         if (request.getRestaurantImage() == null
                 || request.getRestaurantImage().isEmpty()) {
-
             throw new IllegalArgumentException(
                     "Please upload a restaurant photo."
             );
         }
 
-        // Validate FSSAI licence number
         String licenseNumber = required(
                 request.getFssaiLicenseNumber(),
                 "FSSAI license number"
@@ -138,7 +134,6 @@ public class RestaurantOwnerService {
             );
         }
 
-        // Validate FSSAI dates
         String validFrom = required(
                 request.getFssaiValidFrom(),
                 "FSSAI valid-from date"
@@ -169,25 +164,21 @@ public class RestaurantOwnerService {
 
         if (request.getFssaiDocument() == null
                 || request.getFssaiDocument().isEmpty()) {
-
             throw new IllegalArgumentException(
                     "Please upload your FSSAI license document."
             );
         }
 
-        // Save restaurant photo
         String restaurantImageUrl =
                 fileStorageService.saveRestaurantImage(
                         request.getRestaurantImage()
                 );
 
-        // Save FSSAI document
         String documentFilename =
                 fileStorageService.saveFssaiDocument(
                         request.getFssaiDocument()
                 );
 
-        // Create restaurant owner
         RestaurantOwner owner = new RestaurantOwner();
 
         owner.setRestaurantName(restaurantName);
@@ -211,7 +202,6 @@ public class RestaurantOwnerService {
 
         RestaurantOwner savedOwner = ownerRepository.save(owner);
 
-        // Create restaurant
         Restaurant restaurant = new Restaurant(
                 restaurantName,
                 cuisine,
@@ -238,7 +228,6 @@ public class RestaurantOwnerService {
         restaurant.setLatitude(request.getLatitude());
         restaurant.setLongitude(request.getLongitude());
 
-        // Save FSSAI information
         restaurant.setFssaiLicenseNumber(licenseNumber);
         restaurant.setFssaiValidFrom(validFrom);
         restaurant.setFssaiValidUntil(validUntil);
@@ -248,10 +237,8 @@ public class RestaurantOwnerService {
         Restaurant savedRestaurant =
                 restaurantRepository.save(restaurant);
 
-        // Consume OTP after both records have been saved
         registrationOtpService.consumeVerifiedOtp(email);
 
-        // Notify admin
         try {
             emailService.sendNewRestaurantRegistrationEmail(
                     restaurantName,
@@ -267,7 +254,6 @@ public class RestaurantOwnerService {
             );
         }
 
-        // Send registration confirmation email to restaurant owner
         try {
             emailService.sendRestaurantRegistrationConfirmationEmail(
                     restaurantName,
@@ -281,7 +267,6 @@ public class RestaurantOwnerService {
             );
         }
 
-        // Generate JWT
         String token = jwtService.generateRestaurantOwnerToken(
                 savedOwner.getId(),
                 savedOwner.getEmail()
@@ -308,7 +293,6 @@ public class RestaurantOwnerService {
         if (request == null
                 || request.getEmail() == null
                 || request.getPassword() == null) {
-
             throw new IllegalArgumentException(
                     "Email and password are required."
             );
@@ -327,7 +311,6 @@ public class RestaurantOwnerService {
         if (!passwordEncoder.matches(
                 request.getPassword(),
                 owner.getPassword())) {
-
             throw new IllegalArgumentException(
                     "Invalid email or password."
             );
@@ -432,7 +415,6 @@ public class RestaurantOwnerService {
             );
         }
 
-        // Update owner details
         owner.setRestaurantName(restaurantName);
         owner.setPhone(phone);
         owner.setAddress(address);
@@ -451,7 +433,6 @@ public class RestaurantOwnerService {
 
         RestaurantOwner savedOwner = ownerRepository.save(owner);
 
-        // Update restaurant details
         restaurant.setName(restaurantName);
         restaurant.setCuisine(cuisine);
 
@@ -461,10 +442,9 @@ public class RestaurantOwnerService {
                         : request.getDescription().trim()
         );
 
-        // Preserve existing image when no new URL is supplied
+        // Preserve the current image if no new URL is supplied.
         if (request.getImageUrl() != null
                 && !request.getImageUrl().isBlank()) {
-
             restaurant.setImageUrl(request.getImageUrl().trim());
         }
 
@@ -489,6 +469,29 @@ public class RestaurantOwnerService {
                 restaurantRepository.save(restaurant);
 
         return toProfileResponse(savedOwner, savedRestaurant);
+    }
+
+    // ==========================================
+    // UPDATE RESTAURANT PROFILE PHOTO
+    // ==========================================
+
+    @Transactional
+    public RestaurantOwnerProfileResponse updateRestaurantImage(
+            Long ownerId,
+            MultipartFile restaurantImage) {
+
+        RestaurantOwner owner = getOwner(ownerId);
+        Restaurant restaurant = getRestaurant(ownerId);
+
+        String imageUrl =
+                fileStorageService.saveRestaurantImage(restaurantImage);
+
+        restaurant.setImageUrl(imageUrl);
+
+        Restaurant savedRestaurant =
+                restaurantRepository.save(restaurant);
+
+        return toProfileResponse(owner, savedRestaurant);
     }
 
     // ==========================================
@@ -517,15 +520,8 @@ public class RestaurantOwnerService {
             );
         }
 
-        validFrom = required(
-                validFrom,
-                "FSSAI valid-from date"
-        );
-
-        validUntil = required(
-                validUntil,
-                "FSSAI expiry date"
-        );
+        validFrom = required(validFrom, "FSSAI valid-from date");
+        validUntil = required(validUntil, "FSSAI expiry date");
 
         LocalDate fromDate;
         LocalDate untilDate;
@@ -545,19 +541,15 @@ public class RestaurantOwnerService {
             );
         }
 
-        // Replace document only if a new document is uploaded
         if (document != null && !document.isEmpty()) {
-
             String documentFilename =
                     fileStorageService.saveFssaiDocument(document);
 
             restaurant.setFssaiDocumentFilename(documentFilename);
         }
 
-        // Existing document must be available if no replacement is uploaded
         if (restaurant.getFssaiDocumentFilename() == null
                 || restaurant.getFssaiDocumentFilename().isBlank()) {
-
             throw new IllegalArgumentException(
                     "Please upload your FSSAI license document."
             );
@@ -566,8 +558,6 @@ public class RestaurantOwnerService {
         restaurant.setFssaiLicenseNumber(licenseNumber);
         restaurant.setFssaiValidFrom(validFrom);
         restaurant.setFssaiValidUntil(validUntil);
-
-        // Require admin verification after an update
         restaurant.setFssaiVerificationStatus("PENDING");
 
         Restaurant savedRestaurant =
@@ -655,7 +645,6 @@ public class RestaurantOwnerService {
                 restaurant.getLatitude(),
                 restaurant.getLongitude(),
 
-                // FSSAI details
                 restaurant.getFssaiLicenseNumber(),
                 restaurant.getFssaiValidFrom(),
                 restaurant.getFssaiValidUntil(),

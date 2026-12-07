@@ -263,25 +263,39 @@ public class RestaurantOwnerController {
     // UPDATE RESTAURANT OWNER PROFILE
     // ==========================================
 
-    @PutMapping("/profile")
-    public ResponseEntity<?> updateProfile(
-            Authentication authentication,
-            @RequestBody RestaurantOwnerRegisterRequest request) {
+    // ==========================================
+// UPDATE RESTAURANT PROFILE PHOTO
+// ==========================================
 
-        try {
-            Long ownerId = getAuthenticatedId(authentication);
+@PutMapping(
+        value = "/profile/image",
+        consumes = MediaType.MULTIPART_FORM_DATA_VALUE
+)
+public ResponseEntity<?> updateRestaurantImage(
+        Authentication authentication,
 
-            RestaurantOwnerProfileResponse profile =
-                    ownerService.updateProfile(ownerId, request);
+        @RequestParam(
+                value = "restaurantImage",
+                required = false
+        )
+        MultipartFile restaurantImage) {
 
-            return ResponseEntity.ok(profile);
+    try {
+        Long ownerId = getAuthenticatedId(authentication);
 
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.badRequest().body(
-                    Map.of("message", safeMessage(ex)));
-        }
+        RestaurantOwnerProfileResponse profile =
+                ownerService.updateRestaurantImage(
+                        ownerId,
+                        restaurantImage
+                );
+
+        return ResponseEntity.ok(profile);
+
+    } catch (IllegalArgumentException ex) {
+        return ResponseEntity.badRequest().body(
+                Map.of("message", safeMessage(ex)));
     }
-
+}
     // ==========================================
     // UPDATE FSSAI LICENCE DETAILS
     // ==========================================

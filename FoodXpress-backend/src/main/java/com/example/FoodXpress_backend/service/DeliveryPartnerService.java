@@ -299,7 +299,8 @@ public class DeliveryPartnerService {
                 savedPartner.getFullName(),
                 savedPartner.getEmail(),
                 null,
-                "Registration submitted successfully. Waiting for admin approval."
+                "Registration submitted successfully. Waiting for admin approval.",
+                "PENDING_APPROVAL"
         );
     }
 
@@ -323,48 +324,68 @@ public class DeliveryPartnerService {
                         "Invalid email or password."
                 ));
 
+        // First verify the password.
         if (!passwordEncoder.matches(password, partner.getPassword())) {
             throw new IllegalArgumentException("Invalid email or password.");
         }
 
         String status = partner.getApprovalStatus();
 
-        String token = jwtService.generateDeliveryPartnerToken(
-                partner.getId(), partner.getEmail()
-        );
-
-        if ("PENDING_APPROVAL".equalsIgnoreCase(status)) {
-            return new DeliveryPartnerAuthResponse(
-                    partner.getId(),
-                    partner.getFullName(),
-                    partner.getEmail(),
-                    token,
-                    "Your registration is waiting for admin approval."
-            );
-        }
-
-        if ("REJECTED".equalsIgnoreCase(status)) {
-            return new DeliveryPartnerAuthResponse(
-                    partner.getId(),
-                    partner.getFullName(),
-                    partner.getEmail(),
-                    token,
-                    "Your delivery partner registration has been rejected. Please check your application status for the reason."
-            );
-        }
-
-        if (!"APPROVED".equalsIgnoreCase(status) || !partner.isActive()) {
+        if (status == null || status.isBlank()) {
             throw new IllegalArgumentException(
-                    "Your delivery partner account is inactive or not approved."
+                    "Your application status is not available. Please contact Food Xpress support."
             );
         }
+
+        status = status.trim().toUpperCase(Locale.ROOT);
+
+        // PENDING APPLICATION: Do not generate a JWT.
+        if ("PENDING_APPROVAL".equals(status)
+                || "PENDING".equals(status)) {
+
+            return new DeliveryPartnerAuthResponse(
+                    partner.getId(),
+                    partner.getFullName(),
+                    partner.getEmail(),
+                    null,
+                    "Your Food Xpress delivery partner application is currently under review. You will be notified by email once the admin approves or rejects your application.",
+                    "PENDING_APPROVAL"
+            );
+        }
+
+        // REJECTED APPLICATION: Do not generate a JWT.
+        if ("REJECTED".equals(status)) {
+
+            return new DeliveryPartnerAuthResponse(
+                    partner.getId(),
+                    partner.getFullName(),
+                    partner.getEmail(),
+                    null,
+                    "Your delivery partner application has been rejected. Please check your registered email for the reason.",
+                    "REJECTED"
+            );
+        }
+
+        // Only approved and active partners can log in.
+        if (!"APPROVED".equals(status) || !partner.isActive()) {
+            throw new IllegalArgumentException(
+                    "Your delivery partner account is not active or approved. Please contact Food Xpress support."
+            );
+        }
+
+        // Generate JWT only after approval and active-account checks.
+        String token = jwtService.generateDeliveryPartnerToken(
+                partner.getId(),
+                partner.getEmail()
+        );
 
         return new DeliveryPartnerAuthResponse(
                 partner.getId(),
                 partner.getFullName(),
                 partner.getEmail(),
                 token,
-                "Login successful."
+                "Your application has been approved! You can now log in to your delivery partner account.",
+                "APPROVED"
         );
     }
 
@@ -854,18 +875,15 @@ public class DeliveryPartnerService {
             );
         }
 
-        // Confirms this order is assigned to the authenticated partner.
         CustomerOrder order =
                 getAssignedOrderForUpdate(partnerId, orderId);
 
-        // GPS updates are allowed only while the order is on the way.
         requireStatus(
                 order,
                 "ON_THE_WAY",
                 "GPS tracking is available only when the order is On the Way."
         );
 
-        // Save the actual coordinates received from the partner's device.
         order.setLastPartnerLatitude(latitude);
         order.setLastPartnerLongitude(longitude);
         order.setLocationUpdatedAt(LocalDateTime.now());
@@ -984,7 +1002,6 @@ public class DeliveryPartnerService {
 
         order.setStatus("DELIVERED");
 
-        // Stop tracking after successful delivery.
         order.setLastPartnerLatitude(null);
         order.setLastPartnerLongitude(null);
         order.setLocationUpdatedAt(null);

@@ -16,6 +16,7 @@ function DeliveryPartnerLogin() {
 
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
 
   const handleChange = (event) => {
@@ -27,6 +28,7 @@ function DeliveryPartnerLogin() {
     }));
 
     setError("");
+    setSuccess("");
   };
 
   const clearPartnerSession = () => {
@@ -40,7 +42,11 @@ function DeliveryPartnerLogin() {
     event.preventDefault();
 
     setError("");
+    setSuccess("");
     setLoading(true);
+
+    // Never reuse an old session while checking login.
+    clearPartnerSession();
 
     try {
       const response = await fetch(`${API_URL}/login`, {
@@ -57,73 +63,96 @@ function DeliveryPartnerLogin() {
       const data = await response.json().catch(() => ({}));
 
       const applicationStatus = String(
-        data.status ||
+        data.approvalStatus ||
+          data.status ||
           data.applicationStatus ||
-          data.approvalStatus ||
           ""
-      ).toUpperCase();
+      )
+        .trim()
+        .toUpperCase();
 
       const serverMessage = String(data.message || "");
-      const normalizedMessage = serverMessage.toLowerCase();
-
-      // REJECTED APPLICATION
-      if (
-        applicationStatus === "REJECTED" ||
-        normalizedMessage.includes("application has been rejected") ||
-        normalizedMessage.includes("application is rejected") ||
-        normalizedMessage.includes("admin has rejected")
-      ) {
-        clearPartnerSession();
-
-        setError(
-          "Your application has been rejected by the admin. Please check your registered email to know the reason for rejection. The admin has sent the rejection reason to your email."
-        );
-
-        return;
-      }
 
       // PENDING APPLICATION
       if (
-        applicationStatus === "PENDING" ||
-        applicationStatus === "PENDING_APPROVAL"
+        applicationStatus === "PENDING_APPROVAL" ||
+        applicationStatus === "PENDING"
       ) {
         clearPartnerSession();
 
         setError(
-          "Your application is still pending approval. Please wait until the admin reviews your application."
+          serverMessage ||
+            "Your Food Xpress delivery partner application is currently under review. You will be notified by email once the admin approves or rejects your application."
         );
 
         return;
       }
 
-      // OTHER LOGIN ERRORS
+      // REJECTED APPLICATION
+      if (applicationStatus === "REJECTED") {
+        clearPartnerSession();
+
+        setError(
+          serverMessage ||
+            "Your delivery partner application has been rejected. Please check your registered email for the reason."
+        );
+
+        return;
+      }
+
+      // INVALID EMAIL OR PASSWORD / OTHER SERVER ERROR
       if (!response.ok) {
         clearPartnerSession();
 
         throw new Error(
-          serverMessage || "Login failed. Please check your email and password."
+          serverMessage || "Invalid email or password."
         );
       }
 
-      if (!data.token) {
+      // APPROVED APPLICATION
+      if (
+        applicationStatus !== "APPROVED" ||
+        !data.token
+      ) {
+        clearPartnerSession();
+
         throw new Error(
           serverMessage ||
-            "Login response did not contain a token. Please try again."
+            "Your account is not approved or active yet. Please contact Food Xpress support."
         );
       }
 
-      // APPROVED PARTNER LOGIN
-      localStorage.setItem("deliveryPartnerToken", data.token);
-      localStorage.setItem("deliveryPartnerId", String(data.id));
-      localStorage.setItem("deliveryPartnerName", data.fullName || "");
+      // SAVE SESSION ONLY FOR APPROVED PARTNERS
+      localStorage.setItem(
+        "deliveryPartnerToken",
+        data.token
+      );
+
+      localStorage.setItem(
+        "deliveryPartnerId",
+        String(data.id)
+      );
+
+      localStorage.setItem(
+        "deliveryPartnerName",
+        data.fullName || ""
+      );
+
       localStorage.setItem(
         "deliveryPartnerEmail",
         data.email || formData.email.trim().toLowerCase()
       );
 
+      setSuccess(
+        serverMessage ||
+          "Your application has been approved! You can now log in to your delivery partner account."
+      );
+
       navigate("/delivery/dashboard");
 
     } catch (err) {
+      clearPartnerSession();
+
       setError(
         err.message ||
           "Unable to connect to the backend. Make sure Spring Boot is running."
@@ -201,6 +230,20 @@ function DeliveryPartnerLogin() {
           >
             <strong>Login Unsuccessful</strong>
             <div className="mt-1">{error}</div>
+          </div>
+        )}
+
+        {success && (
+          <div
+            className="alert alert-success"
+            role="alert"
+            style={{
+              fontSize: "14px",
+              lineHeight: "1.6",
+              borderRadius: "10px",
+            }}
+          >
+            {success}
           </div>
         )}
 
@@ -305,7 +348,10 @@ function DeliveryPartnerLogin() {
             <Link
               to="/delivery/forgot-password"
               className="text-decoration-none fw-semibold"
-              style={{ color: "#641bc2", fontSize: "14px" }}
+              style={{
+                color: "#641bc2",
+                fontSize: "14px",
+              }}
             >
               Forgot Password?
             </Link>

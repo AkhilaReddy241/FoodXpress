@@ -1,10 +1,43 @@
-
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 const API_BASE_URL = import.meta.env.DEV
   ? "http://localhost:8080"
   : "https://foodxpress-fmpb.onrender.com";
+
+// =========================
+// RESTAURANT IMAGE URL FIX
+// =========================
+
+const getImageSrc = (imageUrl) => {
+  if (!imageUrl || typeof imageUrl !== "string") {
+    return "";
+  }
+
+  const trimmedUrl = imageUrl.trim();
+
+  if (!trimmedUrl) {
+    return "";
+  }
+
+  // Replace localhost backend URL with the correct environment URL.
+  // Local: http://localhost:8080/uploads/...
+  // Production: https://foodxpress-fmpb.onrender.com/uploads/...
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(trimmedUrl)) {
+    return trimmedUrl.replace(
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i,
+      API_BASE_URL
+    );
+  }
+
+  // Handle relative image paths such as /uploads/restaurants/image.jpg
+  if (trimmedUrl.startsWith("/")) {
+    return `${API_BASE_URL}${trimmedUrl}`;
+  }
+
+  // Keep already-correct absolute URLs unchanged.
+  return trimmedUrl;
+};
 
 function ManageRestaurants() {
   const navigate = useNavigate();
@@ -703,6 +736,9 @@ function ManageRestaurants() {
       )
     : null;
 
+  // Convert the backend image URL to the correct environment URL.
+  const resolvedRestaurantImage = getImageSrc(restaurantImage);
+
   const restaurantAddress = selectedRestaurant
     ? getValue(
         selectedRestaurant,
@@ -1317,7 +1353,6 @@ function ManageRestaurants() {
       </nav>
 
       <div className="container-fluid p-3 p-md-4">
-
         {/* PAGE HEADER */}
 
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
@@ -1706,7 +1741,6 @@ function ManageRestaurants() {
 
                         <td>
                           <div className="d-flex flex-wrap justify-content-center gap-2 action-buttons">
-
                             {/* PENDING: APPROVE AND REJECT ONLY */}
 
                             {restaurant.approvalStatus === "PENDING" && (
@@ -1967,22 +2001,37 @@ function ManageRestaurants() {
                             </div>
                           </div>
 
+                          {/* UPDATED RESTAURANT IMAGE */}
+
                           <div className="col-12">
                             <div className="field-label mb-2">
                               Restaurant Image
                             </div>
 
-                            {restaurantImage ? (
+                            {resolvedRestaurantImage ? (
                               <div className="restaurant-image-wrapper">
                                 <img
-                                  src={restaurantImage}
+                                  src={resolvedRestaurantImage}
                                   alt={
                                     selectedRestaurant.restaurantName ||
                                     "Restaurant"
                                   }
                                   className="restaurant-image"
                                   onError={(event) => {
+                                    console.error(
+                                      "Restaurant image failed to load:",
+                                      resolvedRestaurantImage
+                                    );
+
                                     event.currentTarget.style.display = "none";
+
+                                    const wrapper =
+                                      event.currentTarget.parentElement;
+
+                                    if (wrapper) {
+                                      wrapper.innerHTML =
+                                        '<span style="color:#842029;padding:20px;text-align:center;">Restaurant image could not be loaded. Please check whether the image exists on the backend server.</span>';
+                                    }
                                   }}
                                 />
                               </div>

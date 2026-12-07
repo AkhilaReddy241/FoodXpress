@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.dto;
 
 public record DeliveryPartnerAuthResponse(
@@ -5,6 +6,7 @@ public record DeliveryPartnerAuthResponse(
         String fullName,
         String email,
         String token,
-        String message
+        String message,
+        String approvalStatus
 ) {
 }

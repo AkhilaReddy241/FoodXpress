@@ -55,6 +55,12 @@ function RestaurantProfile() {
   const [fssaiMessage, setFssaiMessage] = useState("");
   const [fssaiError, setFssaiError] = useState("");
 
+  const [restaurantImageFile, setRestaurantImageFile] = useState(null);
+  const [restaurantImagePreview, setRestaurantImagePreview] = useState("");
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imageMessage, setImageMessage] = useState("");
+  const [imageError, setImageError] = useState("");
+
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -68,12 +74,6 @@ function RestaurantProfile() {
     localStorage.removeItem("restaurantOwnerName");
     localStorage.removeItem("restaurantOwnerEmail");
   };
-
-  const restaurantName =
-    profile.restaurantName ||
-    localStorage.getItem("restaurantOwnerName") ||
-    localStorage.getItem("restaurantName") ||
-    "Restaurant Owner";
 
   const logout = () => {
     clearOwnerSession();
@@ -216,6 +216,14 @@ function RestaurantProfile() {
     };
   }, [navigate]);
 
+  useEffect(() => {
+    return () => {
+      if (restaurantImagePreview) {
+        URL.revokeObjectURL(restaurantImagePreview);
+      }
+    };
+  }, [restaurantImagePreview]);
+
   const handleChange = (event) => {
     const { name, value } = event.target;
 
@@ -263,6 +271,15 @@ function RestaurantProfile() {
     setProfile({ ...savedProfile });
     setIsEditing(false);
     setShowLocationPicker(false);
+
+    setRestaurantImageFile(null);
+    setRestaurantImagePreview("");
+    setImageError("");
+    setImageMessage("");
+
+    const fileInput = document.getElementById("restaurantImage");
+    if (fileInput) fileInput.value = "";
+
     setError("");
     setMessage("Changes cancelled.");
   };
@@ -282,6 +299,125 @@ function RestaurantProfile() {
     setMessage("Restaurant location selected successfully.");
     setError("");
   };
+
+  // RESTAURANT PHOTO UPLOAD
+
+  const handleRestaurantImageChange = (event) => {
+    const file = event.target.files?.[0];
+
+    setImageMessage("");
+    setImageError("");
+
+    if (!file) {
+      setRestaurantImageFile(null);
+      setRestaurantImagePreview("");
+      return;
+    }
+
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      setImageError(
+        "Only JPG, JPEG, PNG and WEBP images are allowed."
+      );
+      event.target.value = "";
+      setRestaurantImageFile(null);
+      setRestaurantImagePreview("");
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setImageError("Restaurant image must not exceed 5 MB.");
+      event.target.value = "";
+      setRestaurantImageFile(null);
+      setRestaurantImagePreview("");
+      return;
+    }
+
+    setRestaurantImageFile(file);
+    setRestaurantImagePreview(URL.createObjectURL(file));
+  };
+
+  const handleUploadRestaurantImage = async () => {
+    setImageError("");
+    setImageMessage("");
+
+    const token = localStorage.getItem("restaurantOwnerToken");
+
+    if (!token) {
+      navigate("/restaurant/login", { replace: true });
+      return;
+    }
+
+    if (!restaurantImageFile) {
+      setImageError("Please select a restaurant photo first.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("restaurantImage", restaurantImageFile);
+
+    setUploadingImage(true);
+
+    try {
+      const response = await fetch(`${API_URL}/profile/image`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+        },
+        body: formData,
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || "Unable to upload restaurant image."
+        );
+      }
+
+      if (!data.imageUrl) {
+        throw new Error(
+          "The server did not return the uploaded image URL. Please reload your profile to check the saved photo."
+        );
+      }
+
+      setProfile((previous) => ({
+        ...previous,
+        imageUrl: data.imageUrl,
+      }));
+
+      setSavedProfile((previous) => ({
+        ...previous,
+        imageUrl: data.imageUrl,
+      }));
+
+      setRestaurantImageFile(null);
+      setRestaurantImagePreview("");
+      setImageMessage("Restaurant photo uploaded successfully!");
+
+      const fileInput = document.getElementById("restaurantImage");
+      if (fileInput) fileInput.value = "";
+    } catch (err) {
+      setImageError(
+        err.message || "Unable to upload restaurant image."
+      );
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  // SAVE RESTAURANT PROFILE
 
   const handleSave = async (event) => {
     event.preventDefault();
@@ -305,7 +441,6 @@ function RestaurantProfile() {
       pincode: profile.pincode.trim(),
       cuisine: profile.cuisine,
       description: profile.description.trim(),
-      imageUrl: profile.imageUrl.trim(),
       deliveryTimeMinutes: Number(profile.deliveryTimeMinutes),
       deliveryCharge: profile.freeDelivery
         ? 0
@@ -344,7 +479,9 @@ function RestaurantProfile() {
       !Number.isInteger(payload.deliveryTimeMinutes) ||
       payload.deliveryTimeMinutes < 1
     ) {
-      setError("Delivery time must be a whole number of at least 1 minute.");
+      setError(
+        "Delivery time must be a whole number of at least 1 minute."
+      );
       return;
     }
 
@@ -370,7 +507,9 @@ function RestaurantProfile() {
       payload.closingTime &&
       payload.openingTime === payload.closingTime
     ) {
-      setError("Opening time and closing time cannot be the same.");
+      setError(
+        "Opening time and closing time cannot be the same."
+      );
       return;
     }
 
@@ -434,7 +573,7 @@ function RestaurantProfile() {
         cuisine: data.cuisine ?? payload.cuisine,
         active: data.active ?? profile.active,
         description: data.description ?? payload.description,
-        imageUrl: data.imageUrl ?? payload.imageUrl,
+        imageUrl: data.imageUrl ?? profile.imageUrl,
         deliveryTimeMinutes:
           data.deliveryTimeMinutes ?? payload.deliveryTimeMinutes,
         deliveryCharge:
@@ -529,7 +668,9 @@ function RestaurantProfile() {
     ];
 
     if (!allowedTypes.includes(file.type)) {
-      setFssaiError("Only PDF, JPG, JPEG and PNG files are allowed.");
+      setFssaiError(
+        "Only PDF, JPG, JPEG and PNG files are allowed."
+      );
       event.target.value = "";
       setFssaiFile(null);
       return;
@@ -560,7 +701,9 @@ function RestaurantProfile() {
     const licenseNumber = fssai.fssaiLicenseNumber.trim();
 
     if (!/^\d{14}$/.test(licenseNumber)) {
-      setFssaiError("FSSAI licence number must contain exactly 14 digits.");
+      setFssaiError(
+        "FSSAI licence number must contain exactly 14 digits."
+      );
       return;
     }
 
@@ -573,7 +716,9 @@ function RestaurantProfile() {
       new Date(fssai.fssaiValidUntil) <=
       new Date(fssai.fssaiValidFrom)
     ) {
-      setFssaiError("Valid-until date must be after valid-from date.");
+      setFssaiError(
+        "Valid-until date must be after valid-from date."
+      );
       return;
     }
 
@@ -1200,42 +1345,103 @@ function RestaurantProfile() {
                     />
                   </div>
 
-                  <div className="col-12">
-                    <label htmlFor="imageUrl" className="form-label fw-semibold" style={labelStyle}>
-                      Restaurant Image URL
-                    </label>
-                    <input
-                      id="imageUrl"
-                      name="imageUrl"
-                      type="url"
-                      className="form-control"
-                      value={profile.imageUrl}
-                      onChange={handleChange}
-                      placeholder="https://example.com/restaurant.jpg"
-                      style={inputStyle}
-                    />
+                  {/* RESTAURANT PHOTO UPLOAD */}
 
-                    {profile.imageUrl && (
-                      <div className="mt-3">
-                        <img
-                          src={profile.imageUrl}
-                          alt="Restaurant preview"
-                          onError={(event) => {
-                            event.currentTarget.style.display = "none";
-                          }}
-                          onLoad={(event) => {
-                            event.currentTarget.style.display = "block";
-                          }}
+                  <div className="col-12">
+                    <label
+                      htmlFor="restaurantImage"
+                      className="form-label fw-semibold"
+                      style={labelStyle}
+                    >
+                      Restaurant Photo
+                    </label>
+
+                    <div
+                      className="p-3 p-md-4 rounded-3"
+                      style={{
+                        background: "#f8f4ff",
+                        border: "1px solid #e4d7fa",
+                      }}
+                    >
+                      {imageError && (
+                        <div className="alert alert-danger" role="alert">
+                          {imageError}
+                        </div>
+                      )}
+
+                      {imageMessage && (
+                        <div className="alert alert-success" role="status">
+                          {imageMessage}
+                        </div>
+                      )}
+
+                      <p className="text-secondary small mb-3">
+                        Upload a clear photo of your restaurant. JPG, JPEG,
+                        PNG and WEBP formats are supported. Maximum size: 5 MB.
+                      </p>
+
+                      {(restaurantImagePreview || profile.imageUrl) && (
+                        <div className="mb-3">
+                          <img
+                            src={restaurantImagePreview || profile.imageUrl}
+                            alt="Restaurant preview"
+                            onError={(event) => {
+                              event.currentTarget.style.display = "none";
+                            }}
+                            style={{
+                              width: "100%",
+                              maxWidth: "350px",
+                              height: "200px",
+                              objectFit: "cover",
+                              borderRadius: "12px",
+                              border: "1px solid #ddd",
+                            }}
+                          />
+                        </div>
+                      )}
+
+                      <input
+                        id="restaurantImage"
+                        name="restaurantImage"
+                        type="file"
+                        className="form-control"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={handleRestaurantImageChange}
+                        disabled={!isEditing || uploadingImage}
+                        style={inputStyle}
+                      />
+
+                      {restaurantImageFile && (
+                        <div className="small text-success mt-2">
+                          Selected photo: {restaurantImageFile.name}
+                        </div>
+                      )}
+
+                      {isEditing && (
+                        <button
+                          type="button"
+                          className="btn text-white mt-3"
+                          onClick={handleUploadRestaurantImage}
+                          disabled={!restaurantImageFile || uploadingImage}
                           style={{
-                            width: "100%",
-                            maxWidth: "320px",
-                            height: "170px",
-                            objectFit: "cover",
-                            borderRadius: "12px",
+                            backgroundColor: PURPLE,
+                            borderRadius: "9px",
+                            padding: "10px 18px",
+                            fontWeight: "600",
                           }}
-                        />
-                      </div>
-                    )}
+                        >
+                          {uploadingImage
+                            ? "Uploading Photo..."
+                            : "Upload Restaurant Photo"}
+                        </button>
+                      )}
+
+                      {!isEditing && (
+                        <small className="text-muted d-block mt-2">
+                          Click Edit Profile to change your restaurant photo.
+                        </small>
+                      )}
+                    </div>
                   </div>
 
                   {/* OPENING HOURS */}
@@ -1492,7 +1698,7 @@ function RestaurantProfile() {
                       type="button"
                       className="btn px-4"
                       onClick={handleCancel}
-                      disabled={saving}
+                      disabled={saving || uploadingImage}
                       style={{
                         color: DARK,
                         backgroundColor: "#f1e8ff",
@@ -1547,7 +1753,6 @@ function RestaurantProfile() {
               </div>
             )}
 
-            
             <form onSubmit={handleSaveFssai}>
               <div className="row g-4">
                 <div className="col-12">
