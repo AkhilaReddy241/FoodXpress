@@ -6,8 +6,6 @@ import com.example.FoodXpress_backend.entity.CustomerRegistrationVerification;
 import com.example.FoodXpress_backend.repository.CustomerRegistrationVerificationRepository;
 import com.example.FoodXpress_backend.repository.CustomerRepository;
 
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,7 +19,7 @@ public class CustomerRegistrationVerificationService {
     private final CustomerRegistrationVerificationRepository verificationRepository;
     private final CustomerRepository customerRepository;
     private final PasswordEncoder passwordEncoder;
-    private final JavaMailSender mailSender;
+    private final EmailService emailService;
 
     private final SecureRandom random = new SecureRandom();
 
@@ -29,12 +27,12 @@ public class CustomerRegistrationVerificationService {
             CustomerRegistrationVerificationRepository verificationRepository,
             CustomerRepository customerRepository,
             PasswordEncoder passwordEncoder,
-            JavaMailSender mailSender) {
+            EmailService emailService) {
 
         this.verificationRepository = verificationRepository;
         this.customerRepository = customerRepository;
         this.passwordEncoder = passwordEncoder;
-        this.mailSender = mailSender;
+        this.emailService = emailService;
     }
 
     @Transactional
@@ -83,18 +81,38 @@ public class CustomerRegistrationVerificationService {
 
         verificationRepository.save(verification);
 
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(request.email());
-        message.setSubject("Food Xpress - Email Verification OTP");
-        message.setText(
-                "Hello " + request.name() + ",\n\n"
-                + "Your Food Xpress registration OTP is: " + otp + "\n\n"
-                + "This OTP expires in 5 minutes.\n"
-                + "Do not share this OTP with anyone.\n\n"
-                + "Thank you,\nFood Xpress Team"
-        );
+        String html = """
+                <!DOCTYPE html>
+                <html>
+                <body style="margin:0;padding:25px;background:#f5f0ff;font-family:Arial,sans-serif;">
+                  <div style="max-width:520px;margin:auto;background:#ffffff;padding:30px;border-radius:12px;">
+                    <h2 style="color:#641bc2;">♨ Food Xpress</h2>
+                    <h3>Email Verification</h3>
+                    <p>Hello %s,</p>
+                    <p>Your Food Xpress registration OTP is:</p>
+                    <div style="background:#f1e8ff;padding:18px;text-align:center;border-radius:8px;">
+                      <strong style="font-size:30px;letter-spacing:8px;color:#641bc2;">%s</strong>
+                    </div>
+                    <p>This OTP expires in 5 minutes.</p>
+                    <p>Do not share this OTP with anyone.</p>
+                    <p>Thank you,<br>Food Xpress Team</p>
+                  </div>
+                </body>
+                </html>
+                """.formatted(escapeHtml(request.name()), otp);
 
-        mailSender.send(message);
+        try {
+            emailService.sendHtmlEmail(
+                    request.email(),
+                    "Food Xpress - Email Verification OTP",
+                    html
+            );
+        } catch (Exception ex) {
+            throw new IllegalStateException(
+                    "Unable to send OTP email. Please try again later.",
+                    ex
+            );
+        }
 
         return "Email OTP sent successfully. Please check your inbox.";
     }
@@ -148,5 +166,18 @@ public class CustomerRegistrationVerificationService {
         verificationRepository.save(verification);
 
         return "Email verified successfully.";
+    }
+
+    private String escapeHtml(String value) {
+        if (value == null) {
+            return "";
+        }
+
+        return value
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
     }
 }

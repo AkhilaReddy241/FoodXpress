@@ -3,9 +3,6 @@ package com.example.FoodXpress_backend.service;
 
 import com.example.FoodXpress_backend.repository.RestaurantOwnerRepository;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -23,11 +20,8 @@ public class RestaurantOwnerRegistrationOtpService {
 
     private final RestaurantOwnerRepository ownerRepository;
     private final PasswordEncoder passwordEncoder;
-    private final JavaMailSender mailSender;
+    private final EmailService emailService;
     private final SecureRandom secureRandom = new SecureRandom();
-
-    @Value("${spring.mail.username}")
-    private String fromEmail;
 
     private final ConcurrentMap<String, OtpData> otpStore =
             new ConcurrentHashMap<>();
@@ -38,16 +32,13 @@ public class RestaurantOwnerRegistrationOtpService {
     public RestaurantOwnerRegistrationOtpService(
             RestaurantOwnerRepository ownerRepository,
             PasswordEncoder passwordEncoder,
-            JavaMailSender mailSender) {
+            EmailService emailService) {
 
         this.ownerRepository = ownerRepository;
         this.passwordEncoder = passwordEncoder;
-        this.mailSender = mailSender;
+        this.emailService = emailService;
     }
 
-    /**
-     * Sends a registration OTP to the restaurant owner's email.
-     */
     public synchronized void sendOtp(String rawEmail) {
 
         String email = normalizeEmail(rawEmail);
@@ -86,34 +77,40 @@ public class RestaurantOwnerRegistrationOtpService {
 
         otpStore.put(email, data);
 
+        String html = """
+                <!DOCTYPE html>
+                <html>
+                <body style="margin:0;padding:25px;background:#f5f0ff;font-family:Arial,sans-serif;">
+                  <div style="max-width:520px;margin:auto;background:#ffffff;padding:30px;border-radius:12px;">
+                    <h2 style="color:#641bc2;">♨ Food Xpress</h2>
+                    <h3>Restaurant Email Verification</h3>
+                    <p>Hello,</p>
+                    <p>Thank you for registering your restaurant with Food Xpress.</p>
+                    <p>Your email verification OTP is:</p>
+                    <div style="background:#f1e8ff;padding:18px;text-align:center;border-radius:8px;">
+                      <strong style="font-size:30px;letter-spacing:8px;color:#641bc2;">%s</strong>
+                    </div>
+                    <p>This OTP is valid for 5 minutes.</p>
+                    <p>You can request another OTP after 60 seconds.</p>
+                    <p>Please do not share this OTP with anyone.</p>
+                    <p>Regards,<br>Food Xpress Team ♨</p>
+                  </div>
+                </body>
+                </html>
+                """.formatted(otp);
+
         try {
-
-            SimpleMailMessage message = new SimpleMailMessage();
-
-            message.setFrom(fromEmail);
-            message.setTo(email);
-            message.setSubject(
-                    "Food Xpress - Restaurant Registration Email Verification"
+            emailService.sendHtmlEmail(
+                    email,
+                    "Food Xpress - Restaurant Registration Email Verification",
+                    html
             );
-
-            message.setText(
-                    "Hello,\n\n" +
-                    "Thank you for registering your restaurant with Food Xpress!\n\n" +
-                    "Your email verification OTP is: " + otp + "\n\n" +
-                    "This OTP is valid for 5 minutes.\n" +
-                    "You can request another OTP after 60 seconds.\n\n" +
-                    "Please do not share this OTP with anyone.\n\n" +
-                    "Regards,\n" +
-                    "Food Xpress Team ♨"
-            );
-
-            mailSender.send(message);
 
             lastSent.put(email, now);
 
         } catch (Exception exception) {
 
-            otpStore.remove(email);
+            otpStore.remove(email, data);
 
             throw new IllegalStateException(
                     "Unable to send OTP email. Please try again later.",
@@ -122,9 +119,6 @@ public class RestaurantOwnerRegistrationOtpService {
         }
     }
 
-    /**
-     * Verifies the OTP but keeps it temporarily for final registration.
-     */
     public synchronized void verifyOtp(
             String rawEmail,
             String rawOtp) {
@@ -190,10 +184,6 @@ public class RestaurantOwnerRegistrationOtpService {
         data.verified = true;
     }
 
-    /**
-     * Checks that the email OTP was verified before registration.
-     * This method does not consume the OTP.
-     */
     public synchronized void validateVerifiedOtp(
             String rawEmail,
             String rawOtp) {
@@ -235,9 +225,6 @@ public class RestaurantOwnerRegistrationOtpService {
         }
     }
 
-    /**
-     * Consumes the OTP after successful restaurant registration.
-     */
     public synchronized void consumeVerifiedOtp(String rawEmail) {
 
         String email = normalizeEmail(rawEmail);
@@ -266,7 +253,9 @@ public class RestaurantOwnerRegistrationOtpService {
 
         String email = rawEmail.trim().toLowerCase();
 
-        if (!email.matches("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")) {
+        if (!email.matches(
+                "^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"
+        )) {
             throw new IllegalArgumentException(
                     "Please enter a valid email address."
             );

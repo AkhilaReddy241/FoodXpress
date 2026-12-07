@@ -1,20 +1,15 @@
+
 package com.example.FoodXpress_backend.service;
 
 import com.example.FoodXpress_backend.entity.RestaurantOwner;
 import com.example.FoodXpress_backend.repository.RestaurantOwnerRepository;
 
-import jakarta.annotation.PreDestroy;
-
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,7 +24,7 @@ public class RestaurantOwnerPasswordResetService {
 
     private final RestaurantOwnerRepository ownerRepository;
     private final PasswordEncoder passwordEncoder;
-    private final JavaMailSender mailSender;
+    private final EmailService emailService;
 
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -39,22 +34,14 @@ public class RestaurantOwnerPasswordResetService {
     private final ConcurrentHashMap<String, Long> lastSent =
             new ConcurrentHashMap<>();
 
-    private final ExecutorService emailExecutor =
-            Executors.newFixedThreadPool(2, runnable -> {
-                Thread thread = new Thread(runnable);
-                thread.setName("restaurant-owner-password-reset-email");
-                thread.setDaemon(true);
-                return thread;
-            });
-
     public RestaurantOwnerPasswordResetService(
             RestaurantOwnerRepository ownerRepository,
             PasswordEncoder passwordEncoder,
-            JavaMailSender mailSender) {
+            EmailService emailService) {
 
         this.ownerRepository = ownerRepository;
         this.passwordEncoder = passwordEncoder;
-        this.mailSender = mailSender;
+        this.emailService = emailService;
     }
 
     // =========================
@@ -69,11 +56,7 @@ public class RestaurantOwnerPasswordResetService {
                 .findByEmailIgnoreCase(email)
                 .orElse(null);
 
-        if (owner == null) {
-            return "If this email is registered, an OTP will be sent.";
-        }
-
-        if (!owner.isActive()) {
+        if (owner == null || !owner.isActive()) {
             return "If this email is registered, an OTP will be sent.";
         }
 
@@ -105,47 +88,74 @@ public class RestaurantOwnerPasswordResetService {
             otpStore.put(email, data);
             lastSent.put(email, now);
 
+            String subject =
+                    "Food Xpress - Restaurant Password Reset OTP";
+
+            String html = """
+                    <!DOCTYPE html>
+                    <html>
+                    <body style="font-family:Arial,sans-serif;
+                                 background:#f5f5f5;
+                                 padding:20px;">
+                        <div style="max-width:500px;
+                                    margin:auto;
+                                    background:white;
+                                    padding:30px;
+                                    border-radius:12px;">
+                            <h2 style="color:#641bc2;">
+                                ♨ Food Xpress
+                            </h2>
+
+                            <h3>Restaurant Password Reset</h3>
+
+                            <p>Hello %s,</p>
+
+                            <p>
+                                Your Food Xpress restaurant account
+                                password reset OTP is:
+                            </p>
+
+                            <div style="font-size:30px;
+                                        font-weight:bold;
+                                        letter-spacing:8px;
+                                        color:#641bc2;
+                                        padding:15px 0;">
+                                %s
+                            </div>
+
+                            <p>This OTP expires in 5 minutes.</p>
+
+                            <p>
+                                If you did not request this,
+                                please ignore this email.
+                            </p>
+
+                            <p>Thank you,<br>Food Xpress Team</p>
+                        </div>
+                    </body>
+                    </html>
+                    """.formatted(
+                    escapeHtml(owner.getRestaurantName()),
+                    otp
+            );
+
             try {
-                emailExecutor.execute(() -> {
-                    try {
-                        SimpleMailMessage message =
-                                new SimpleMailMessage();
 
-                        message.setTo(email);
+                emailService.sendHtmlEmail(
+                        email,
+                        subject,
+                        html
+                );
 
-                        message.setSubject(
-                                "Food Xpress - Restaurant Password Reset OTP"
-                        );
-
-                        message.setText(
-                                "Hello " + owner.getRestaurantName() + ",\n\n"
-                                + "Your Food Xpress restaurant account "
-                                + "password reset OTP is: " + otp
-                                + "\n\n"
-                                + "This OTP expires in 5 minutes."
-                                + "\n\n"
-                                + "If you did not request this, "
-                                + "please ignore this email."
-                        );
-
-                        mailSender.send(message);
-
-                    } catch (Exception ex) {
-
-                        otpStore.remove(email, data);
-                        lastSent.remove(email, now);
-
-                        System.err.println(
-                                "Failed to send restaurant owner password reset email: "
-                                        + ex.getMessage()
-                        );
-                    }
-                });
-
-            } catch (RuntimeException ex) {
+            } catch (Exception ex) {
 
                 otpStore.remove(email, data);
                 lastSent.remove(email, now);
+
+                System.err.println(
+                        "Failed to send restaurant owner password reset email: "
+                                + ex.getMessage()
+                );
 
                 throw new ResponseStatusException(
                         HttpStatus.SERVICE_UNAVAILABLE,
@@ -224,7 +234,6 @@ public class RestaurantOwnerPasswordResetService {
             );
         }
 
-        // Encode the new password using the existing password encoder.
         owner.setPassword(passwordEncoder.encode(newPassword));
 
         ownerRepository.save(owner);
@@ -254,22 +263,16 @@ public class RestaurantOwnerPasswordResetService {
         long now = Instant.now().getEpochSecond();
 
         if (now > data.expiresAt) {
-
             otpStore.remove(data.email, data);
-
             return false;
         }
 
         if (data.attempts >= MAX_ATTEMPTS) {
-
             otpStore.remove(data.email, data);
-
             return false;
         }
 
-        if (!passwordEncoder.matches(
-                otp,
-                data.encodedOtp)) {
+        if (!passwordEncoder.matches(otp, data.encodedOtp)) {
 
             data.attempts++;
 
@@ -282,7 +285,18 @@ public class RestaurantOwnerPasswordResetService {
 
         return true;
     }
+private String escapeHtml(String value) {
+    if (value == null) {
+        return "";
+    }
 
+    return value
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&#39;");
+}
     // =========================
     // NORMALIZE EMAIL
     // =========================
@@ -298,15 +312,6 @@ public class RestaurantOwnerPasswordResetService {
         }
 
         return email.trim().toLowerCase(Locale.ROOT);
-    }
-
-    // =========================
-    // SHUT DOWN EMAIL EXECUTOR
-    // =========================
-
-    @PreDestroy
-    public void shutdown() {
-        emailExecutor.shutdown();
     }
 
     // =========================

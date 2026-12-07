@@ -7,8 +7,6 @@ import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -25,7 +23,7 @@ public class AdminLoginOtpService {
 
     private final AdminRepository adminRepository;
     private final PasswordEncoder passwordEncoder;
-    private final JavaMailSender mailSender;
+    private final EmailService emailService;
 
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -41,11 +39,11 @@ public class AdminLoginOtpService {
     public AdminLoginOtpService(
             AdminRepository adminRepository,
             PasswordEncoder passwordEncoder,
-            JavaMailSender mailSender) {
+            EmailService emailService) {
 
         this.adminRepository = adminRepository;
         this.passwordEncoder = passwordEncoder;
-        this.mailSender = mailSender;
+        this.emailService = emailService;
     }
 
     // =========================================
@@ -92,21 +90,132 @@ public class AdminLoginOtpService {
 
         try {
 
-            SimpleMailMessage message = new SimpleMailMessage();
+            String subject =
+                    "Food Xpress Admin - Login Verification OTP";
 
-            message.setTo(email);
-            message.setSubject(
-                    "Food Xpress Admin - Login Verification OTP");
+            String html = """
+                    <!DOCTYPE html>
+                    <html>
+                    <head>
+                        <meta charset="UTF-8">
+                        <style>
+                            body {
+                                margin: 0;
+                                padding: 0;
+                                background: #f5f1fa;
+                                font-family: Arial, sans-serif;
+                            }
+                            .container {
+                                max-width: 600px;
+                                margin: 30px auto;
+                                background: white;
+                                border-radius: 12px;
+                                overflow: hidden;
+                            }
+                            .header {
+                                background: #351078;
+                                color: white;
+                                padding: 25px;
+                                text-align: center;
+                            }
+                            .brand {
+                                font-size: 28px;
+                                font-weight: bold;
+                            }
+                            .content {
+                                padding: 30px;
+                                color: #333;
+                                line-height: 1.6;
+                            }
+                            h2 {
+                                color: #351078;
+                            }
+                            .otp {
+                                background: #f3eaff;
+                                padding: 20px;
+                                text-align: center;
+                                border-radius: 8px;
+                                margin: 20px 0;
+                            }
+                            .otp strong {
+                                font-size: 32px;
+                                letter-spacing: 8px;
+                                color: #641bc2;
+                            }
+                            .notice {
+                                color: #a33;
+                                font-size: 14px;
+                            }
+                            .footer {
+                                padding: 20px;
+                                text-align: center;
+                                color: #777;
+                                font-size: 13px;
+                                background: #fafafa;
+                            }
+                        </style>
+                    </head>
+                    <body>
+                        <div class="container">
+                            <div class="header">
+                                <div class="brand">♨ Food Xpress</div>
+                            </div>
 
-            message.setText(
-                    "Hello " + admin.getName() + ",\n\n"
-                    + "Your Food Xpress Admin login OTP is: "
-                    + otp + "\n\n"
-                    + "This OTP is valid for 5 minutes.\n"
-                    + "You have a maximum of 5 verification attempts.\n\n"
-                    + "If you did not request this OTP, please ignore this email.");
+                            <div class="content">
+                                <h2>Admin Login Verification</h2>
 
-            mailSender.send(message);
+                                <p>Hello %s,</p>
+
+                                <p>
+                                    We received a request to log in
+                                    to your Food Xpress Admin account.
+                                </p>
+
+                                <p>Your login verification OTP is:</p>
+
+                                <div class="otp">
+                                    <strong>%s</strong>
+                                </div>
+
+                                <p>
+                                    This OTP is valid for 5 minutes.
+                                </p>
+
+                                <p>
+                                    You have a maximum of 5 verification
+                                    attempts.
+                                </p>
+
+                                <p class="notice">
+                                    Never share this OTP with anyone.
+                                    Food Xpress will never ask you to
+                                    share your OTP.
+                                </p>
+
+                                <p>
+                                    If you did not request this OTP,
+                                    please ignore this email.
+                                </p>
+                            </div>
+
+                            <div class="footer">
+                                ♨ Food Xpress<br>
+                                Secure Admin Login
+                            </div>
+                        </div>
+                    </body>
+                    </html>
+                    """.formatted(
+                    escapeHtml(admin.getName()),
+                    otp
+            );
+
+            // Send using Gmail API through EmailService.
+            emailService.sendHtmlEmail(
+                    email,
+                    subject,
+                    html
+            );
 
         } catch (Exception exception) {
 
@@ -147,6 +256,7 @@ public class AdminLoginOtpService {
 
             otpStore.remove(email);
             verifiedStore.remove(email);
+
             throw invalidOtp();
         }
 
@@ -170,7 +280,7 @@ public class AdminLoginOtpService {
             throw invalidOtp();
         }
 
-        // Remove OTP so it cannot be verified a second time.
+        // Remove OTP so it cannot be verified again.
         otpStore.remove(email);
 
         // OTP verification is valid for 5 minutes.
@@ -183,7 +293,6 @@ public class AdminLoginOtpService {
 
     // =========================================
     // CHECK AND CONSUME VERIFIED OTP
-    // Called by AdminService before JWT creation.
     // =========================================
 
     public synchronized void consumeVerifiedOtp(String rawEmail) {
@@ -220,6 +329,24 @@ public class AdminLoginOtpService {
         }
 
         return email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    // =========================================
+    // HTML ESCAPING
+    // =========================================
+
+    private String escapeHtml(String value) {
+
+        if (value == null) {
+            return "";
+        }
+
+        return value
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
     }
 
     // =========================================

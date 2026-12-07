@@ -8,12 +8,8 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,7 +24,7 @@ public class AdminPasswordResetService {
 
     private final AdminRepository adminRepository;
     private final PasswordEncoder passwordEncoder;
-    private final JavaMailSender mailSender;
+    private final EmailService emailService;
 
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -38,29 +34,21 @@ public class AdminPasswordResetService {
     private final ConcurrentHashMap<String, Long> lastSent =
             new ConcurrentHashMap<>();
 
-    private final ExecutorService emailExecutor =
-            Executors.newFixedThreadPool(2, runnable -> {
-                Thread thread = new Thread(runnable);
-                thread.setName("admin-password-reset-email");
-                thread.setDaemon(true);
-                return thread;
-            });
-
     public AdminPasswordResetService(
             AdminRepository adminRepository,
             PasswordEncoder passwordEncoder,
-            JavaMailSender mailSender) {
+            EmailService emailService) {
 
         this.adminRepository = adminRepository;
         this.passwordEncoder = passwordEncoder;
-        this.mailSender = mailSender;
+        this.emailService = emailService;
     }
 
     // =========================
     // SEND ADMIN RESET OTP
     // =========================
 
-    public String sendOtp(String rawEmail) {
+    public synchronized String sendOtp(String rawEmail) {
 
         String email = normalizeEmail(rawEmail);
 
@@ -72,12 +60,16 @@ public class AdminPasswordResetService {
         }
 
         long now = Instant.now().getEpochSecond();
+
         Long previous = lastSent.get(email);
 
-        if (previous != null && now - previous < RESEND_WAIT_SECONDS) {
+        if (previous != null &&
+                now - previous < RESEND_WAIT_SECONDS) {
+
             throw new ResponseStatusException(
                     HttpStatus.TOO_MANY_REQUESTS,
-                    "Please wait before requesting another OTP.");
+                    "Please wait before requesting another OTP."
+            );
         }
 
         String otp = String.format(
@@ -91,62 +83,45 @@ public class AdminPasswordResetService {
                 now + OTP_EXPIRY_SECONDS
         );
 
-        synchronized (this) {
+        otpStore.put(email, data);
+        lastSent.put(email, now);
 
-            previous = lastSent.get(email);
-            now = Instant.now().getEpochSecond();
-
-            if (previous != null
-                    && now - previous < RESEND_WAIT_SECONDS) {
-
-                throw new ResponseStatusException(
-                        HttpStatus.TOO_MANY_REQUESTS,
-                        "Please wait before requesting another OTP.");
-            }
-
-            otpStore.put(email, data);
-            lastSent.put(email, now);
-        }
+        String html = """
+                <!DOCTYPE html>
+                <html>
+                <body style="margin:0;padding:25px;background:#f5f0ff;font-family:Arial,sans-serif;">
+                  <div style="max-width:520px;margin:auto;background:#ffffff;padding:30px;border-radius:12px;">
+                    <h2 style="color:#641bc2;">♨ Food Xpress</h2>
+                    <h3>Admin Password Reset</h3>
+                    <p>Your Food Xpress Admin password reset OTP is:</p>
+                    <div style="background:#f1e8ff;padding:18px;text-align:center;border-radius:8px;">
+                      <strong style="font-size:30px;letter-spacing:8px;color:#641bc2;">%s</strong>
+                    </div>
+                    <p>This OTP expires in 5 minutes.</p>
+                    <p>If you did not request this, please ignore this email.</p>
+                    <p>Regards,<br>Food Xpress Team</p>
+                  </div>
+                </body>
+                </html>
+                """.formatted(otp);
 
         try {
 
-            emailExecutor.execute(() -> {
+            emailService.sendHtmlEmail(
+                    email,
+                    "Food Xpress Admin - Password Reset OTP",
+                    html
+            );
 
-                try {
-
-                    SimpleMailMessage message = new SimpleMailMessage();
-
-                    message.setTo(email);
-                    message.setSubject(
-                            "Food Xpress Admin - Password Reset OTP");
-
-                    message.setText(
-                            "Your Food Xpress Admin password reset OTP is: "
-                            + otp
-                            + "\n\nThis OTP expires in 5 minutes."
-                            + "\nIf you did not request this, please ignore this email.");
-
-                    mailSender.send(message);
-
-                } catch (Exception ex) {
-
-                    otpStore.remove(email, data);
-                    lastSent.remove(email);
-
-                    System.err.println(
-                            "Failed to send admin password reset email: "
-                            + ex.getMessage());
-                }
-            });
-
-        } catch (RuntimeException ex) {
+        } catch (Exception ex) {
 
             otpStore.remove(email, data);
-            lastSent.remove(email);
+            lastSent.remove(email, now);
 
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
-                    "Unable to send OTP email. Please try again later.");
+                    "Unable to send OTP email. Please try again later."
+            );
         }
 
         return "If this email is registered, an OTP will be sent.";
@@ -168,7 +143,8 @@ public class AdminPasswordResetService {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Invalid or expired OTP.");
+                    "Invalid or expired OTP."
+            );
         }
 
         return "OTP verified successfully.";
@@ -192,30 +168,35 @@ public class AdminPasswordResetService {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Invalid or expired OTP.");
+                    "Invalid or expired OTP."
+            );
         }
 
         Admin admin = adminRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        "Invalid or expired OTP."));
+                        "Invalid or expired OTP."
+                ));
 
         if (!admin.isActive()) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "This admin account is inactive.");
+                    "This admin account is inactive."
+            );
         }
 
         if (newPassword == null || newPassword.length() < 8) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Password must contain at least 8 characters.");
+                    "Password must contain at least 8 characters."
+            );
         }
 
         admin.setPassword(
-                passwordEncoder.encode(newPassword));
+                passwordEncoder.encode(newPassword)
+        );
 
         adminRepository.save(admin);
 
@@ -243,12 +224,16 @@ public class AdminPasswordResetService {
         if (now > data.expiresAt) {
 
             otpStore.remove(data.email, data);
+            lastSent.remove(data.email);
+
             return false;
         }
 
         if (data.attempts >= MAX_ATTEMPTS) {
 
             otpStore.remove(data.email, data);
+            lastSent.remove(data.email);
+
             return false;
         }
 
@@ -258,6 +243,7 @@ public class AdminPasswordResetService {
 
             if (data.attempts >= MAX_ATTEMPTS) {
                 otpStore.remove(data.email, data);
+                lastSent.remove(data.email);
             }
 
             return false;
@@ -276,7 +262,8 @@ public class AdminPasswordResetService {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Email is required.");
+                    "Email is required."
+            );
         }
 
         return email.trim().toLowerCase(Locale.ROOT);
