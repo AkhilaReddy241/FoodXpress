@@ -3,10 +3,7 @@ package com.example.FoodXpress_backend.repository;
 
 import com.example.FoodXpress_backend.entity.CustomerOrder;
 
-import jakarta.persistence.LockModeType;
-
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -29,13 +26,14 @@ public interface CustomerOrderRepository
             Long customerId
     );
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("""
-        SELECT o
-        FROM CustomerOrder o
-        WHERE o.id = :orderId
-          AND o.customer.id = :customerId
-        """)
+    // Lock customer order using native SQL
+    @Query(value = """
+        SELECT *
+        FROM customer_orders
+        WHERE id = :orderId
+          AND customer_id = :customerId
+        FOR UPDATE
+        """, nativeQuery = true)
     Optional<CustomerOrder> findCustomerOrderForUpdate(
             @Param("orderId") Long orderId,
             @Param("customerId") Long customerId
@@ -138,24 +136,25 @@ public interface CustomerOrderRepository
 
     // ============================================================
     // LOCK AVAILABLE ORDER BEFORE ACCEPTING OR REJECTING
+    // Native SQL avoids Hibernate generating FOR UPDATE OF alias
     // ============================================================
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("""
-        SELECT o
-        FROM CustomerOrder o
-        WHERE o.id = :orderId
-          AND o.deliveryPartner IS NULL
-          AND UPPER(o.status) = 'OUT_FOR_DELIVERY'
+    @Query(value = """
+        SELECT *
+        FROM customer_orders
+        WHERE id = :orderId
+          AND delivery_partner_id IS NULL
+          AND UPPER(status) = 'OUT_FOR_DELIVERY'
           AND (
-              UPPER(o.paymentStatus) = 'PAID'
+              UPPER(payment_status) = 'PAID'
               OR (
-                  UPPER(COALESCE(o.paymentMethod, '')) IN
+                  UPPER(COALESCE(payment_method, '')) IN
                       ('COD', 'CASH_ON_DELIVERY')
-                  AND UPPER(o.paymentStatus) = 'PENDING'
+                  AND UPPER(payment_status) = 'PENDING'
               )
           )
-        """)
+        FOR UPDATE
+        """, nativeQuery = true)
     Optional<CustomerOrder> findAvailableDeliveryOrderForUpdate(
             @Param("orderId") Long orderId
     );
@@ -227,13 +226,13 @@ public interface CustomerOrderRepository
     // DELIVERY PARTNER: LOCK ASSIGNED ORDER BEFORE STATUS UPDATE
     // ============================================================
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("""
-        SELECT o
-        FROM CustomerOrder o
-        WHERE o.id = :orderId
-          AND o.deliveryPartner.id = :partnerId
-        """)
+    @Query(value = """
+        SELECT *
+        FROM customer_orders
+        WHERE id = :orderId
+          AND delivery_partner_id = :partnerId
+        FOR UPDATE
+        """, nativeQuery = true)
     Optional<CustomerOrder> findAssignedOrderForUpdate(
             @Param("orderId") Long orderId,
             @Param("partnerId") Long partnerId
@@ -241,10 +240,6 @@ public interface CustomerOrderRepository
 
     // ============================================================
     // RESTAURANT COMMISSION: COMPLETED ORDER COUNT
-    //
-    // Counts distinct delivered customer orders for one restaurant.
-    // Multiple food items from the same restaurant in one order
-    // count as ONE completed order.
     // ============================================================
 
     @Query("""
