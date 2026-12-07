@@ -263,6 +263,36 @@ public class RestaurantOwnerController {
     // UPDATE RESTAURANT OWNER PROFILE
     // ==========================================
 
+
+    // ==========================================
+    // UPDATE RESTAURANT OWNER PROFILE
+    // ==========================================
+
+    @PutMapping(
+            value = "/profile",
+            consumes = MediaType.APPLICATION_JSON_VALUE
+    )
+    public ResponseEntity<?> updateProfile(
+            Authentication authentication,
+            @RequestBody RestaurantOwnerRegisterRequest request) {
+
+        try {
+            Long ownerId = getAuthenticatedId(authentication);
+
+            RestaurantOwnerProfileResponse profile =
+                    ownerService.updateProfile(ownerId, request);
+
+            return ResponseEntity.ok(profile);
+
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(
+                    Map.of("message", safeMessage(ex))
+            );
+        }
+    }
+
+
+
     // ==========================================
 // UPDATE RESTAURANT PROFILE PHOTO
 // ==========================================
