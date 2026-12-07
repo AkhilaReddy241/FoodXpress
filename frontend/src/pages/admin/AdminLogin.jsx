@@ -9,12 +9,21 @@ const API_BASE_URL = import.meta.env.DEV
 function AdminLogin() {
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState("");
+  // Restore email and OTP verification state after component remount.
+  const [email, setEmail] = useState(
+    () => sessionStorage.getItem("adminLoginEmail") || ""
+  );
+
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
 
-  const [otpSent, setOtpSent] = useState(false);
-  const [otpVerified, setOtpVerified] = useState(false);
+  const [otpSent, setOtpSent] = useState(
+    () => sessionStorage.getItem("adminOtpVerified") === "true"
+  );
+
+  const [otpVerified, setOtpVerified] = useState(
+    () => sessionStorage.getItem("adminOtpVerified") === "true"
+  );
 
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -24,18 +33,25 @@ function AdminLogin() {
   const [verifyingOtp, setVerifyingOtp] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  // EMAIL CHANGE
   const handleEmailChange = (e) => {
-    setEmail(e.target.value);
+    const newEmail = e.target.value;
 
-    // Changing the email requires a new OTP verification.
+    setEmail(newEmail);
+
     setOtp("");
     setPassword("");
     setOtpSent(false);
     setOtpVerified(false);
+
+    sessionStorage.removeItem("adminLoginEmail");
+    sessionStorage.removeItem("adminOtpVerified");
+
     setError("");
     setSuccess("");
   };
 
+  // SEND OTP
   const handleSendOtp = async () => {
     const normalizedEmail = email.trim().toLowerCase();
 
@@ -75,6 +91,10 @@ function AdminLogin() {
       setOtpSent(true);
       setOtpVerified(false);
 
+      // Save email and clear previous verification.
+      sessionStorage.setItem("adminLoginEmail", normalizedEmail);
+      sessionStorage.removeItem("adminOtpVerified");
+
       setSuccess(
         data.message || "OTP sent successfully. Please check your email."
       );
@@ -85,6 +105,7 @@ function AdminLogin() {
     }
   };
 
+  // VERIFY OTP
   const handleVerifyOtp = async () => {
     const normalizedEmail = email.trim().toLowerCase();
 
@@ -119,12 +140,19 @@ function AdminLogin() {
         throw new Error(data.message || "Invalid or expired OTP.");
       }
 
+      // Save successful verification.
+      sessionStorage.setItem("adminLoginEmail", normalizedEmail);
+      sessionStorage.setItem("adminOtpVerified", "true");
+
+      setEmail(normalizedEmail);
+      setOtpSent(true);
       setOtpVerified(true);
       setPassword("");
       setError("");
 
       setSuccess(
-        data.message || "Email verified successfully. You can now enter your password."
+        data.message ||
+          "Email verified successfully. You can now enter your password."
       );
     } catch (err) {
       setError(err.message || "OTP verification failed.");
@@ -133,13 +161,13 @@ function AdminLogin() {
     }
   };
 
+  // ADMIN LOGIN
   const handleLogin = async (e) => {
     e.preventDefault();
 
     setError("");
     setSuccess("");
 
-    // Frontend protection. Backend also checks the verified OTP.
     if (!otpVerified) {
       setError("Please verify your email OTP before logging in.");
       return;
@@ -153,16 +181,21 @@ function AdminLogin() {
     setLoading(true);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/admin/login`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          email: email.trim().toLowerCase(),
-          password,
-        }),
-      });
+      const normalizedEmail = email.trim().toLowerCase();
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/admin/login`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email: normalizedEmail,
+            password,
+          }),
+        }
+      );
 
       const data = await response.json().catch(() => ({}));
 
@@ -173,12 +206,18 @@ function AdminLogin() {
       const token = data.token || data.accessToken || data.jwt;
 
       if (!token) {
-        throw new Error("Admin token was not received from the server.");
+        throw new Error(
+          "Admin token was not received from the server."
+        );
       }
 
       localStorage.setItem("adminToken", token);
       localStorage.setItem("adminName", data.name || "Admin");
-      localStorage.setItem("adminEmail", email.trim().toLowerCase());
+      localStorage.setItem("adminEmail", normalizedEmail);
+
+      // Clear temporary OTP verification after successful login.
+      sessionStorage.removeItem("adminLoginEmail");
+      sessionStorage.removeItem("adminOtpVerified");
 
       navigate("/admin/dashboard", { replace: true });
     } catch (err) {
@@ -282,7 +321,7 @@ function AdminLogin() {
         </div>
 
         <form onSubmit={handleLogin}>
-          {/* Email */}
+          {/* EMAIL */}
           <div className="mb-3">
             <label className="form-label">Email Address</label>
 
@@ -297,7 +336,7 @@ function AdminLogin() {
             />
           </div>
 
-          {/* Send OTP */}
+          {/* SEND OTP */}
           {!otpVerified && (
             <button
               type="button"
@@ -318,7 +357,7 @@ function AdminLogin() {
             </button>
           )}
 
-          {/* OTP */}
+          {/* OTP INPUT */}
           {otpSent && !otpVerified && (
             <>
               <div className="mb-3">
@@ -330,7 +369,9 @@ function AdminLogin() {
                   placeholder="Enter OTP received by email"
                   value={otp}
                   onChange={(e) =>
-                    setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+                    setOtp(
+                      e.target.value.replace(/\D/g, "").slice(0, 6)
+                    )
                   }
                   inputMode="numeric"
                   maxLength={6}
@@ -355,11 +396,12 @@ function AdminLogin() {
             </>
           )}
 
-          {/* Password appears only after OTP verification */}
+          {/* PASSWORD AFTER OTP VERIFICATION */}
           {otpVerified && (
             <>
               <div className="alert alert-success" role="status">
-                <strong>Email verified!</strong> Enter your password to continue.
+                <strong>Email verified!</strong> Enter your password to
+                continue.
               </div>
 
               <div className="mb-2">
@@ -379,11 +421,15 @@ function AdminLogin() {
 
                   <button
                     type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
+                    onClick={() =>
+                      setShowPassword((prev) => !prev)
+                    }
                     aria-label={
                       showPassword ? "Hide password" : "Show password"
                     }
-                    title={showPassword ? "Hide password" : "Show password"}
+                    title={
+                      showPassword ? "Hide password" : "Show password"
+                    }
                     style={{
                       position: "absolute",
                       right: "12px",
@@ -463,13 +509,14 @@ function AdminLogin() {
             </>
           )}
 
-          {/* Messages */}
+          {/* ERROR MESSAGE */}
           {error && (
             <div className="alert alert-danger mt-3" role="alert">
               {error}
             </div>
           )}
 
+          {/* SUCCESS MESSAGE */}
           {success && (
             <div className="alert alert-success mt-3" role="status">
               {success}

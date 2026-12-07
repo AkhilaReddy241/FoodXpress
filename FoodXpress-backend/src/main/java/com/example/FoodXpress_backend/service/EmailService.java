@@ -8,10 +8,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.net.URLEncoder;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -20,10 +20,6 @@ import java.util.Map;
 
 @Service
 public class EmailService {
-
-    // =========================================================
-    // GMAIL API CONFIGURATION
-    // =========================================================
 
     @Value("${GMAIL_CLIENT_ID}")
     private String gmailClientId;
@@ -50,13 +46,12 @@ public class EmailService {
     private volatile long accessTokenExpiresAt = 0;
 
     // =========================================================
-    // GET GMAIL ACCESS TOKEN USING REFRESH TOKEN
+    // GET GMAIL ACCESS TOKEN
     // =========================================================
 
     private synchronized String getGmailAccessToken() {
 
         try {
-
             if (cachedAccessToken != null
                     && System.currentTimeMillis() < accessTokenExpiresAt) {
                 return cachedAccessToken;
@@ -72,11 +67,9 @@ public class EmailService {
                     + "&grant_type=refresh_token";
 
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(
-                            "https://oauth2.googleapis.com/token"))
+                    .uri(URI.create("https://oauth2.googleapis.com/token"))
                     .timeout(Duration.ofSeconds(30))
-                    .header(
-                            "Content-Type",
+                    .header("Content-Type",
                             "application/x-www-form-urlencoded")
                     .POST(HttpRequest.BodyPublishers.ofString(formData))
                     .build();
@@ -90,6 +83,7 @@ public class EmailService {
                 throw new RuntimeException(
                         "Gmail token refresh failed. HTTP status: "
                                 + response.statusCode()
+                                + ". Response: " + response.body()
                 );
             }
 
@@ -118,15 +112,12 @@ public class EmailService {
             return cachedAccessToken;
 
         } catch (InterruptedException e) {
-
             Thread.currentThread().interrupt();
-
             throw new RuntimeException(
                     "Gmail token request was interrupted.", e
             );
 
         } catch (Exception e) {
-
             throw new RuntimeException(
                     "Unable to obtain Gmail access token: "
                             + e.getMessage(), e
@@ -144,7 +135,6 @@ public class EmailService {
             String html) {
 
         try {
-
             if (gmailClientId == null || gmailClientId.isBlank()
                     || gmailClientSecret == null
                     || gmailClientSecret.isBlank()
@@ -204,12 +194,8 @@ public class EmailService {
                     .uri(URI.create(
                             "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"))
                     .timeout(Duration.ofSeconds(30))
-                    .header(
-                            "Authorization",
-                            "Bearer " + accessToken)
-                    .header(
-                            "Content-Type",
-                            "application/json")
+                    .header("Authorization", "Bearer " + accessToken)
+                    .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                     .build();
 
@@ -218,29 +204,47 @@ public class EmailService {
                     HttpResponse.BodyHandlers.ofString()
             );
 
+            // Log Gmail error response for troubleshooting.
             if (response.statusCode() < 200
                     || response.statusCode() >= 300) {
+
+                System.err.println("========== GMAIL SEND FAILED ==========");
+                System.err.println("Recipient: " + to);
+                System.err.println("Subject: " + subject);
+                System.err.println("HTTP Status: " + response.statusCode());
+                System.err.println("Gmail Error Response: " + response.body());
+                System.err.println("=======================================");
 
                 throw new RuntimeException(
                         "Gmail email sending failed. HTTP status: "
                                 + response.statusCode()
+                                + ". Response: " + response.body()
                 );
             }
 
-            System.out.println(
-                    "Email successfully sent through Gmail API to: " + to
-            );
+            // Gmail returns a Message resource containing its message ID.
+            JsonNode gmailResponse =
+                    objectMapper.readTree(response.body());
+
+            String messageId = gmailResponse.has("id")
+                    ? gmailResponse.get("id").asString()
+                    : "Not returned";
+
+            System.out.println("========== GMAIL EMAIL RESULT ==========");
+            System.out.println("Recipient: " + to);
+            System.out.println("Subject: " + subject);
+            System.out.println("Gmail HTTP Status: " + response.statusCode());
+            System.out.println("Gmail Message ID: " + messageId);
+            System.out.println("Gmail API Response: " + response.body());
+            System.out.println("========================================");
 
         } catch (InterruptedException e) {
-
             Thread.currentThread().interrupt();
-
             throw new RuntimeException(
                     "Gmail email request was interrupted.", e
             );
 
         } catch (Exception e) {
-
             throw new RuntimeException(
                     "Failed to send email through Gmail API: "
                             + e.getMessage(), e
@@ -732,8 +736,7 @@ public class EmailService {
 
         String safeName = escapeHtml(
                 fullName == null || fullName.isBlank()
-                        ? "Delivery Partner"
-                        : fullName
+                        ? "Delivery Partner" : fullName
         );
 
         String safeReason = escapeHtml(
