@@ -9,7 +9,7 @@ const API_BASE_URL = import.meta.env.DEV
 function AdminLogin() {
   const navigate = useNavigate();
 
-  // Restore email and OTP verification state after component remount.
+  // Restore OTP state when the component remounts.
   const [email, setEmail] = useState(
     () => sessionStorage.getItem("adminLoginEmail") || ""
   );
@@ -18,7 +18,9 @@ function AdminLogin() {
   const [password, setPassword] = useState("");
 
   const [otpSent, setOtpSent] = useState(
-    () => sessionStorage.getItem("adminOtpVerified") === "true"
+    () =>
+      sessionStorage.getItem("adminOtpSent") === "true" ||
+      sessionStorage.getItem("adminOtpVerified") === "true"
   );
 
   const [otpVerified, setOtpVerified] = useState(
@@ -26,6 +28,7 @@ function AdminLogin() {
   );
 
   const [showPassword, setShowPassword] = useState(false);
+
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -38,13 +41,13 @@ function AdminLogin() {
     const newEmail = e.target.value;
 
     setEmail(newEmail);
-
     setOtp("");
     setPassword("");
     setOtpSent(false);
     setOtpVerified(false);
 
     sessionStorage.removeItem("adminLoginEmail");
+    sessionStorage.removeItem("adminOtpSent");
     sessionStorage.removeItem("adminOtpVerified");
 
     setError("");
@@ -60,6 +63,11 @@ function AdminLogin() {
 
     if (!normalizedEmail) {
       setError("Please enter your admin email address.");
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setError("Please enter a valid email address.");
       return;
     }
 
@@ -91,8 +99,8 @@ function AdminLogin() {
       setOtpSent(true);
       setOtpVerified(false);
 
-      // Save email and clear previous verification.
       sessionStorage.setItem("adminLoginEmail", normalizedEmail);
+      sessionStorage.setItem("adminOtpSent", "true");
       sessionStorage.removeItem("adminOtpVerified");
 
       setSuccess(
@@ -108,11 +116,17 @@ function AdminLogin() {
   // VERIFY OTP
   const handleVerifyOtp = async () => {
     const normalizedEmail = email.trim().toLowerCase();
+    const enteredOtp = otp.trim();
 
     setError("");
     setSuccess("");
 
-    if (!/^\d{6}$/.test(otp)) {
+    if (!normalizedEmail) {
+      setError("Please enter your admin email address.");
+      return;
+    }
+
+    if (!/^\d{6}$/.test(enteredOtp)) {
       setError("Please enter a valid six-digit OTP.");
       return;
     }
@@ -129,7 +143,7 @@ function AdminLogin() {
           },
           body: JSON.stringify({
             email: normalizedEmail,
-            otp: otp.trim(),
+            otp: enteredOtp,
           }),
         }
       );
@@ -142,12 +156,14 @@ function AdminLogin() {
 
       // Save successful verification.
       sessionStorage.setItem("adminLoginEmail", normalizedEmail);
+      sessionStorage.setItem("adminOtpSent", "true");
       sessionStorage.setItem("adminOtpVerified", "true");
 
       setEmail(normalizedEmail);
       setOtpSent(true);
       setOtpVerified(true);
       setPassword("");
+      setOtp("");
       setError("");
 
       setSuccess(
@@ -173,7 +189,7 @@ function AdminLogin() {
       return;
     }
 
-    if (!password) {
+    if (!password.trim()) {
       setError("Please enter your password.");
       return;
     }
@@ -215,8 +231,9 @@ function AdminLogin() {
       localStorage.setItem("adminName", data.name || "Admin");
       localStorage.setItem("adminEmail", normalizedEmail);
 
-      // Clear temporary OTP verification after successful login.
+      // Clear temporary OTP information after successful login.
       sessionStorage.removeItem("adminLoginEmail");
+      sessionStorage.removeItem("adminOtpSent");
       sessionStorage.removeItem("adminOtpVerified");
 
       navigate("/admin/dashboard", { replace: true });
@@ -260,6 +277,22 @@ function AdminLogin() {
           overflow-wrap: anywhere;
         }
 
+        .admin-email-row {
+          display: flex;
+          align-items: stretch;
+          gap: 9px;
+        }
+
+        .admin-email-row input {
+          flex: 1;
+          min-width: 0;
+        }
+
+        .admin-email-row button {
+          flex-shrink: 0;
+          min-width: 105px;
+        }
+
         @media (max-width: 575.98px) {
           .admin-login-responsive {
             padding: 18px 12px !important;
@@ -278,8 +311,15 @@ function AdminLogin() {
             font-size: 1.15rem;
           }
 
-          .admin-login-responsive .btn {
-            max-width: 100%;
+          .admin-email-row {
+            gap: 6px;
+          }
+
+          .admin-email-row button {
+            min-width: 95px;
+            padding-left: 8px;
+            padding-right: 8px;
+            font-size: 13px;
           }
         }
 
@@ -295,6 +335,11 @@ function AdminLogin() {
           .admin-login-responsive h2 {
             font-size: 1.45rem;
           }
+
+          .admin-email-row button {
+            min-width: 85px;
+            font-size: 12px;
+          }
         }
       `}</style>
 
@@ -308,6 +353,7 @@ function AdminLogin() {
           boxShadow: "0 8px 30px rgba(53, 16, 120, 0.12)",
         }}
       >
+        {/* HEADER */}
         <div className="text-center mb-4">
           <h2 style={{ color: "#641bc2", fontWeight: "700" }}>
             ♨ Food Xpress
@@ -321,43 +367,56 @@ function AdminLogin() {
         </div>
 
         <form onSubmit={handleLogin}>
-          {/* EMAIL */}
+          {/* EMAIL AND SEND OTP */}
           <div className="mb-3">
             <label className="form-label">Email Address</label>
 
-            <input
-              type="email"
-              className="form-control"
-              placeholder="Enter admin email"
-              value={email}
-              onChange={handleEmailChange}
-              disabled={sendingOtp || verifyingOtp || loading}
-              required
-            />
+            <div className="admin-email-row">
+              <input
+                type="email"
+                className="form-control"
+                placeholder="Enter admin email"
+                value={email}
+                onChange={handleEmailChange}
+                disabled={sendingOtp || verifyingOtp || loading}
+                required
+              />
+
+              {!otpVerified ? (
+                <button
+                  type="button"
+                  className="btn text-white"
+                  onClick={handleSendOtp}
+                  disabled={sendingOtp || verifyingOtp || loading}
+                  style={{
+                    background: "#641bc2",
+                    fontWeight: "600",
+                  }}
+                >
+                  {sendingOtp
+                    ? "Sending..."
+                    : otpSent
+                      ? "Resend OTP"
+                      : "Send OTP"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled
+                  style={{
+                    background: "#d4edda",
+                    color: "#155724",
+                    fontWeight: "600",
+                  }}
+                >
+                  Verified ✓
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* SEND OTP */}
-          {!otpVerified && (
-            <button
-              type="button"
-              className="btn w-100 text-white mb-3"
-              onClick={handleSendOtp}
-              disabled={sendingOtp || verifyingOtp || loading}
-              style={{
-                background: "#641bc2",
-                padding: "11px",
-                fontWeight: "600",
-              }}
-            >
-              {sendingOtp
-                ? "Sending OTP..."
-                : otpSent
-                  ? "Resend OTP"
-                  : "Send OTP"}
-            </button>
-          )}
-
-          {/* OTP INPUT */}
+          {/* OTP INPUT AND VERIFICATION */}
           {otpSent && !otpVerified && (
             <>
               <div className="mb-3">
@@ -376,6 +435,7 @@ function AdminLogin() {
                   inputMode="numeric"
                   maxLength={6}
                   autoComplete="one-time-code"
+                  disabled={verifyingOtp || loading}
                   required
                 />
               </div>
@@ -384,7 +444,7 @@ function AdminLogin() {
                 type="button"
                 className="btn w-100 text-white mb-3"
                 onClick={handleVerifyOtp}
-                disabled={verifyingOtp || otp.length !== 6}
+                disabled={verifyingOtp || otp.length !== 6 || loading}
                 style={{
                   background: "#351078",
                   padding: "11px",
@@ -396,14 +456,18 @@ function AdminLogin() {
             </>
           )}
 
+          {/* VERIFIED MESSAGE */}
+          {otpVerified && (
+            <div className="alert alert-success" role="status">
+              <strong>Email verified successfully!</strong>
+              <br />
+              You can now enter your password.
+            </div>
+          )}
+
           {/* PASSWORD AFTER OTP VERIFICATION */}
           {otpVerified && (
             <>
-              <div className="alert alert-success" role="status">
-                <strong>Email verified!</strong> Enter your password to
-                continue.
-              </div>
-
               <div className="mb-2">
                 <label className="form-label">Password</label>
 
@@ -416,6 +480,7 @@ function AdminLogin() {
                     onChange={(e) => setPassword(e.target.value)}
                     required
                     autoComplete="current-password"
+                    disabled={loading}
                     style={{ paddingRight: "48px" }}
                   />
 
@@ -479,34 +544,38 @@ function AdminLogin() {
                   </button>
                 </div>
               </div>
-
-              <div className="text-end mb-3">
-                <Link
-                  to="/admin/forgot-password"
-                  style={{
-                    color: "#641bc2",
-                    fontSize: "14px",
-                    fontWeight: "600",
-                    textDecoration: "none",
-                  }}
-                >
-                  Forgot Password?
-                </Link>
-              </div>
-
-              <button
-                type="submit"
-                className="btn w-100 text-white"
-                disabled={loading || !password}
-                style={{
-                  background: "#641bc2",
-                  padding: "11px",
-                  fontWeight: "600",
-                }}
-              >
-                {loading ? "Logging in..." : "Login"}
-              </button>
             </>
+          )}
+
+          {/* FORGOT PASSWORD - ALWAYS VISIBLE */}
+          <div className="text-end mb-3">
+            <Link
+              to="/admin/forgot-password"
+              style={{
+                color: "#641bc2",
+                fontSize: "14px",
+                fontWeight: "600",
+                textDecoration: "none",
+              }}
+            >
+              Forgot Password?
+            </Link>
+          </div>
+
+          {/* LOGIN BUTTON */}
+          {otpVerified && (
+            <button
+              type="submit"
+              className="btn w-100 text-white"
+              disabled={loading || !password.trim()}
+              style={{
+                background: "#641bc2",
+                padding: "11px",
+                fontWeight: "600",
+              }}
+            >
+              {loading ? "Logging in..." : "Login"}
+            </button>
           )}
 
           {/* ERROR MESSAGE */}
@@ -522,20 +591,6 @@ function AdminLogin() {
               {success}
             </div>
           )}
-
-          <div className="text-center mt-3">
-            <Link
-              to="/admin/forgot-password"
-              style={{
-                color: "#641bc2",
-                fontSize: "14px",
-                fontWeight: "600",
-                textDecoration: "none",
-              }}
-            >
-              Forgot Password?
-            </Link>
-          </div>
         </form>
       </div>
     </div>

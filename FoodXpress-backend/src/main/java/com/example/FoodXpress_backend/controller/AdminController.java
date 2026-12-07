@@ -90,40 +90,62 @@ public class AdminController {
     // VERIFY ADMIN LOGIN OTP
     // =========================
 
-    @PostMapping("/login/verify-otp")
-    public ResponseEntity<?> verifyLoginOtp(
-            @RequestBody Map<String, String> request) {
+   
+@PostMapping("/login/verify-otp")
+public ResponseEntity<?> verifyLoginOtp(
+        @RequestBody Map<String, String> request) {
 
-        try {
-            String email = request == null
-                    ? null
-                    : request.get("email");
+    try {
+        String email = request == null
+                ? null
+                : request.get("email");
 
-            String otp = request == null
-                    ? null
-                    : request.get("otp");
+        String otp = request == null
+                ? null
+                : request.get("otp");
 
-            String message =
-                    adminLoginOtpService.verifyLoginOtp(email, otp);
+        String message =
+                adminLoginOtpService.verifyLoginOtp(email, otp);
 
-            return ResponseEntity.ok(
-                    Map.of("message", message));
+        return ResponseEntity.ok(
+                Map.of(
+                        "success", true,
+                        "message", message
+                ));
 
-        } catch (IllegalArgumentException exception) {
+    } catch (org.springframework.web.server.ResponseStatusException exception) {
 
-            return ResponseEntity
-                    .status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of("message", safeMessage(exception)));
+        return ResponseEntity
+                .status(exception.getStatusCode())
+                .body(Map.of(
+                        "success", false,
+                        "message", exception.getReason() == null
+                                ? "OTP verification failed."
+                                : exception.getReason()
+                ));
 
-        } catch (Exception exception) {
+    } catch (IllegalArgumentException exception) {
 
-            return ResponseEntity
-                    .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of(
-                            "message",
-                            "Unable to verify OTP right now."));
-        }
+        return ResponseEntity
+                .badRequest()
+                .body(Map.of(
+                        "success", false,
+                        "message", safeMessage(exception)
+                ));
+
+    } catch (Exception exception) {
+
+        exception.printStackTrace();
+
+        return ResponseEntity
+                .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(Map.of(
+                        "success", false,
+                        "message", "Unable to verify OTP right now."
+                ));
     }
+}
+
 
     // =========================
     // ADMIN LOGIN

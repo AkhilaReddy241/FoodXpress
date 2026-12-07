@@ -210,7 +210,7 @@ public class AdminLoginOtpService {
                     otp
             );
 
-            // Send using Gmail API through EmailService.
+                        // Send using Gmail API through EmailService.
             emailService.sendHtmlEmail(
                     email,
                     subject,
@@ -219,15 +219,25 @@ public class AdminLoginOtpService {
 
         } catch (Exception exception) {
 
+            System.err.println("========== ADMIN OTP EMAIL FAILED ==========");
+            System.err.println("Recipient: " + email);
+            System.err.println("Error: " + exception.getMessage());
+            exception.printStackTrace();
+            System.err.println("=============================================");
+
             otpStore.remove(email, data);
             lastSent.remove(email);
 
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
-                    "Unable to send OTP email. Please try again later.");
+                    "Unable to send OTP email. Please try again later.",
+                    exception
+            );
         }
 
         return "Login OTP sent successfully to your registered email.";
+
+      
     }
 
     // =========================================

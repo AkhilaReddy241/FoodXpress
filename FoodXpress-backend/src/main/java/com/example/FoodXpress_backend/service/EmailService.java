@@ -21,19 +21,24 @@ import java.util.Map;
 @Service
 public class EmailService {
 
-    @Value("${GMAIL_CLIENT_ID}")
+    // Gmail credentials are read directly from environment variables.
+    // Empty defaults prevent Spring placeholder resolution errors.
+
+    @Value("${GMAIL_CLIENT_ID:}")
     private String gmailClientId;
 
-    @Value("${GMAIL_CLIENT_SECRET}")
+    @Value("${GMAIL_CLIENT_SECRET:}")
     private String gmailClientSecret;
 
-    @Value("${GMAIL_REFRESH_TOKEN}")
+    @Value("${GMAIL_REFRESH_TOKEN:}")
     private String gmailRefreshToken;
 
-    @Value("${GMAIL_SENDER_EMAIL}")
+    @Value("${GMAIL_SENDER_EMAIL:}")
     private String gmailSenderEmail;
 
-    @Value("${foodxpress.admin.email:${GMAIL_SENDER_EMAIL}}")
+    // Optional separate admin notification email.
+    // Falls back to the Gmail sender address.
+    @Value("${FOODXPRESS_ADMIN_EMAIL:${GMAIL_SENDER_EMAIL:}}")
     private String adminEmail;
 
     private final HttpClient httpClient = HttpClient.newBuilder()
@@ -46,12 +51,37 @@ public class EmailService {
     private volatile long accessTokenExpiresAt = 0;
 
     // =========================================================
+    // VALIDATE GMAIL CONFIGURATION
+    // =========================================================
+
+    private void validateGmailConfiguration() {
+
+        if (gmailClientId == null || gmailClientId.isBlank()
+                || gmailClientSecret == null
+                || gmailClientSecret.isBlank()
+                || gmailRefreshToken == null
+                || gmailRefreshToken.isBlank()
+                || gmailSenderEmail == null
+                || gmailSenderEmail.isBlank()) {
+
+            throw new IllegalStateException(
+                    "Gmail configuration is missing. "
+                    + "Set GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, "
+                    + "GMAIL_REFRESH_TOKEN and GMAIL_SENDER_EMAIL "
+                    + "environment variables."
+            );
+        }
+    }
+
+    // =========================================================
     // GET GMAIL ACCESS TOKEN
     // =========================================================
 
     private synchronized String getGmailAccessToken() {
 
         try {
+            validateGmailConfiguration();
+
             if (cachedAccessToken != null
                     && System.currentTimeMillis() < accessTokenExpiresAt) {
                 return cachedAccessToken;
@@ -135,18 +165,7 @@ public class EmailService {
             String html) {
 
         try {
-            if (gmailClientId == null || gmailClientId.isBlank()
-                    || gmailClientSecret == null
-                    || gmailClientSecret.isBlank()
-                    || gmailRefreshToken == null
-                    || gmailRefreshToken.isBlank()
-                    || gmailSenderEmail == null
-                    || gmailSenderEmail.isBlank()) {
-
-                throw new IllegalStateException(
-                        "Gmail API environment variables are missing."
-                );
-            }
+            validateGmailConfiguration();
 
             if (to == null || to.isBlank()) {
                 throw new IllegalArgumentException(
@@ -204,7 +223,6 @@ public class EmailService {
                     HttpResponse.BodyHandlers.ofString()
             );
 
-            // Log Gmail error response for troubleshooting.
             if (response.statusCode() < 200
                     || response.statusCode() >= 300) {
 
@@ -222,7 +240,6 @@ public class EmailService {
                 );
             }
 
-            // Gmail returns a Message resource containing its message ID.
             JsonNode gmailResponse =
                     objectMapper.readTree(response.body());
 
@@ -235,7 +252,6 @@ public class EmailService {
             System.out.println("Subject: " + subject);
             System.out.println("Gmail HTTP Status: " + response.statusCode());
             System.out.println("Gmail Message ID: " + messageId);
-            System.out.println("Gmail API Response: " + response.body());
             System.out.println("========================================");
 
         } catch (InterruptedException e) {
