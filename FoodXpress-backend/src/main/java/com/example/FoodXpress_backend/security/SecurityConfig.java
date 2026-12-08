@@ -1,6 +1,7 @@
 
 package com.example.FoodXpress_backend.security;
 
+import com.example.FoodXpress_backend.repository.AdminRepository;
 import com.example.FoodXpress_backend.repository.CustomerRepository;
 import com.example.FoodXpress_backend.repository.DeliveryPartnerRepository;
 import com.example.FoodXpress_backend.service.JwtService;
@@ -28,11 +29,13 @@ public class SecurityConfig {
     @Bean
     public JwtAuthenticationFilter jwtAuthenticationFilter(
             JwtService jwtService,
+            AdminRepository adminRepository,
             CustomerRepository customerRepository,
             DeliveryPartnerRepository deliveryPartnerRepository) {
 
         return new JwtAuthenticationFilter(
                 jwtService,
+                adminRepository,
                 customerRepository,
                 deliveryPartnerRepository
         );
@@ -122,102 +125,74 @@ public class SecurityConfig {
                         "/**"
                 ).permitAll()
 
-                // Uploaded images
                 .requestMatchers(
                         HttpMethod.GET,
                         "/uploads/**"
                 ).permitAll()
 
-                // Customer public authentication and registration OTP
                 .requestMatchers(
                         HttpMethod.POST,
-
                         "/api/customers/register",
                         "/api/customers/register/",
-
                         "/api/customers/register/send-email-otp",
                         "/api/customers/register/send-email-otp/",
-
                         "/api/customers/register/verify-email-otp",
                         "/api/customers/register/verify-email-otp/",
-
                         "/api/customers/login",
                         "/api/customers/login/",
-
                         "/api/customers/google-login",
                         "/api/customers/google-login/",
-
                         "/api/customers/forgot-password",
                         "/api/customers/forgot-password/",
-
                         "/api/customers/verify-reset-otp",
                         "/api/customers/verify-reset-otp/",
-
                         "/api/customers/reset-password",
                         "/api/customers/reset-password/"
                 ).permitAll()
 
-                // Restaurant owner public authentication and registration OTP
                 .requestMatchers(
                         HttpMethod.POST,
-
                         "/api/restaurant-owners/register",
                         "/api/restaurant-owners/register/",
-
                         "/api/restaurant-owners/registration/send-otp",
                         "/api/restaurant-owners/registration/send-otp/",
-
                         "/api/restaurant-owners/registration/verify-otp",
                         "/api/restaurant-owners/registration/verify-otp/",
-
                         "/api/restaurant-owners/login",
                         "/api/restaurant-owners/login/",
-
                         "/api/restaurant-owners/forgot-password",
                         "/api/restaurant-owners/forgot-password/",
-
                         "/api/restaurant-owners/verify-reset-otp",
                         "/api/restaurant-owners/verify-reset-otp/",
-
                         "/api/restaurant-owners/reset-password",
                         "/api/restaurant-owners/reset-password/"
                 ).permitAll()
 
-                // Admin public authentication and login OTP
                 .requestMatchers(
                         HttpMethod.POST,
-
                         "/api/admin/login",
                         "/api/admin/login/",
-
                         "/api/admin/login/send-otp",
                         "/api/admin/login/send-otp/",
-
                         "/api/admin/login/verify-otp",
                         "/api/admin/login/verify-otp/",
-
                         "/api/admin/forgot-password",
                         "/api/admin/forgot-password/",
-
                         "/api/admin/verify-reset-otp",
                         "/api/admin/verify-reset-otp/",
-
                         "/api/admin/reset-password",
                         "/api/admin/reset-password/"
                 ).permitAll()
 
-                // All other admin endpoints require ADMIN role
                 .requestMatchers(
                         "/api/admin/**"
                 ).hasRole("ADMIN")
 
-                // Admin review management
                 .requestMatchers(
                         "/api/reviews/admin",
                         "/api/reviews/admin/**"
                 ).hasRole("ADMIN")
 
-                // Restaurant reviews
                 .requestMatchers(
                         HttpMethod.GET,
                         "/api/reviews/restaurant/**"
@@ -227,68 +202,50 @@ public class SecurityConfig {
                         "ADMIN"
                 )
 
-                // Customer review creation
                 .requestMatchers(
                         HttpMethod.POST,
                         "/api/reviews"
                 ).hasRole("CUSTOMER")
 
-                // Customer review listing and checking
                 .requestMatchers(
                         HttpMethod.GET,
                         "/api/reviews/my",
                         "/api/reviews/check"
                 ).hasRole("CUSTOMER")
 
-                // Customer review updates
                 .requestMatchers(
                         HttpMethod.PUT,
                         "/api/reviews/**"
                 ).hasRole("CUSTOMER")
 
-                // Customer review deletion
                 .requestMatchers(
                         HttpMethod.DELETE,
                         "/api/reviews/**"
                 ).hasRole("CUSTOMER")
 
-                // Delivery partner public authentication,
-                // registration OTP and forgot-password OTP
                 .requestMatchers(
                         HttpMethod.POST,
-
                         "/api/delivery-partners/register",
                         "/api/delivery-partners/register/",
-
                         "/api/delivery-partners/register/send-otp",
                         "/api/delivery-partners/register/send-otp/",
-
                         "/api/delivery-partners/register/verify-otp",
                         "/api/delivery-partners/register/verify-otp/",
-
                         "/api/delivery-partners/login",
                         "/api/delivery-partners/login/",
-
-                        // Forgot password: send OTP
                         "/api/delivery-partners/forgot-password/send-otp",
                         "/api/delivery-partners/forgot-password/send-otp/",
-
-                        // Forgot password: verify OTP
                         "/api/delivery-partners/forgot-password/verify-otp",
                         "/api/delivery-partners/forgot-password/verify-otp/",
-
-                        // Forgot password: reset password
                         "/api/delivery-partners/forgot-password/reset",
                         "/api/delivery-partners/forgot-password/reset/"
                 ).permitAll()
 
-                // All remaining delivery partner endpoints require DELIVERY_PARTNER role
                 .requestMatchers(
                         "/api/delivery-partners",
                         "/api/delivery-partners/**"
                 ).hasRole("DELIVERY_PARTNER")
 
-                // Public restaurant and cuisine GET endpoints
                 .requestMatchers(
                         HttpMethod.GET,
                         "/api/restaurants",
@@ -297,32 +254,27 @@ public class SecurityConfig {
                         "/api/cuisines/**"
                 ).permitAll()
 
-                // Restaurant owner food management
                 .requestMatchers(
                         "/api/restaurant-owner/food-items",
                         "/api/restaurant-owner/food-items/**"
                 ).hasRole("RESTAURANT_OWNER")
 
-                // Food Xpress chatbot
                 .requestMatchers(
                         HttpMethod.POST,
                         "/api/chatbot/message"
                 ).permitAll()
 
-                // Customer chatbot food search
                 .requestMatchers(
                         HttpMethod.GET,
                         "/api/food-items/search",
                         "/api/food-items/search/"
                 ).authenticated()
 
-                // WebSocket handshake
                 .requestMatchers(
                         "/ws",
                         "/ws/**"
                 ).permitAll()
 
-                // Remaining endpoints require authentication
                 .anyRequest().authenticated()
             )
 

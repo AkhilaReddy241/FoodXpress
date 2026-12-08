@@ -1,8 +1,10 @@
 
 package com.example.FoodXpress_backend.security;
 
+import com.example.FoodXpress_backend.entity.Admin;
 import com.example.FoodXpress_backend.entity.Customer;
 import com.example.FoodXpress_backend.entity.DeliveryPartner;
+import com.example.FoodXpress_backend.repository.AdminRepository;
 import com.example.FoodXpress_backend.repository.CustomerRepository;
 import com.example.FoodXpress_backend.repository.DeliveryPartnerRepository;
 import com.example.FoodXpress_backend.service.JwtService;
@@ -33,15 +35,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             LoggerFactory.getLogger(JwtAuthenticationFilter.class);
 
     private final JwtService jwtService;
+    private final AdminRepository adminRepository;
     private final CustomerRepository customerRepository;
     private final DeliveryPartnerRepository deliveryPartnerRepository;
 
     public JwtAuthenticationFilter(
             JwtService jwtService,
+            AdminRepository adminRepository,
             CustomerRepository customerRepository,
             DeliveryPartnerRepository deliveryPartnerRepository) {
 
         this.jwtService = jwtService;
+        this.adminRepository = adminRepository;
         this.customerRepository = customerRepository;
         this.deliveryPartnerRepository = deliveryPartnerRepository;
     }
@@ -71,6 +76,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     || path.equals("/api/restaurant-owners/reset-password")
 
                     || path.equals("/api/admin/login")
+                    || path.equals("/api/admin/login/send-otp")
+                    || path.equals("/api/admin/login/verify-otp")
                     || path.equals("/api/admin/forgot-password")
                     || path.equals("/api/admin/verify-reset-otp")
                     || path.equals("/api/admin/reset-password")
@@ -81,13 +88,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         if ("GET".equalsIgnoreCase(method)) {
 
-            if (path.equals("/api/restaurants")
+            return path.equals("/api/restaurants")
                     || path.equals("/api/restaurants/cuisines")
                     || path.equals("/api/cuisines")
-                    || path.startsWith("/api/cuisines/")) {
-
-                return true;
-            }
+                    || path.startsWith("/api/cuisines/");
         }
 
         return false;
@@ -103,7 +107,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String header = request.getHeader("Authorization");
 
         if (header == null || !header.startsWith("Bearer ")) {
-
             filterChain.doFilter(request, response);
             return;
         }
@@ -119,7 +122,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             claims = jwtService.extractClaims(token);
 
             String subject = claims.getSubject();
-
             role = claims.get("role", String.class);
 
             if (subject == null
@@ -127,11 +129,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     || role == null
                     || role.isBlank()) {
 
-                writeError(
-                        response,
-                        401,
-                        "JWT is missing required claims"
-                );
+                writeError(response, 401, "JWT is missing required claims");
                 return;
             }
 
@@ -148,11 +146,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             );
 
             if (!response.isCommitted()) {
-                writeError(
-                        response,
-                        401,
-                        "Invalid or expired JWT"
-                );
+                writeError(response, 401, "Invalid or expired JWT");
             }
 
             return;
@@ -161,36 +155,26 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String path = request.getServletPath();
         String method = request.getMethod();
 
-        // Admin endpoints, including admin review management
         boolean adminEndpoint =
                 path.equals("/api/admin")
                         || path.startsWith("/api/admin/")
                         || path.equals("/api/reviews/admin")
                         || path.startsWith("/api/reviews/admin/");
 
-        // Restaurant review GET endpoints:
-        // /api/reviews/restaurant/{id}
-        // /api/reviews/restaurant/{id}/average
-        // /api/reviews/restaurant/{id}/count
         boolean restaurantReviewReadEndpoint =
                 "GET".equalsIgnoreCase(method)
                         && path.matches(
                                 "^/api/reviews/restaurant/\\d+(?:/(?:average|count))?/?$"
                         );
 
-        // Restaurant owner food management
         boolean ownerFoodEndpoint =
                 path.equals("/api/restaurant-owner/food-items")
-                        || path.startsWith(
-                                "/api/restaurant-owner/food-items/"
-                        );
+                        || path.startsWith("/api/restaurant-owner/food-items/");
 
-        // Delivery partner endpoints
         boolean deliveryPartnerEndpoint =
                 path.equals("/api/delivery-partners")
                         || path.startsWith("/api/delivery-partners/");
 
-        // Delivery partner chat endpoints
         boolean deliveryChatEndpoint =
                 path.equals("/api/chat/delivery/conversations")
                         || path.startsWith("/api/chat/delivery/");
@@ -206,71 +190,43 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         || chatMessagesEndpoint
                         || chatImageUploadEndpoint;
 
-        // Admin-only routes
         if (adminEndpoint && !"ADMIN".equals(role)) {
 
             SecurityContextHolder.clearContext();
-
-            writeError(
-                    response,
-                    403,
-                    "Admin access required"
-            );
+            writeError(response, 403, "Admin access required");
             return;
         }
 
-        // Only restaurant owners can access owner food management.
         if (ownerFoodEndpoint && !"RESTAURANT_OWNER".equals(role)) {
 
             SecurityContextHolder.clearContext();
-
-            writeError(
-                    response,
-                    403,
-                    "Restaurant owner access required"
-            );
+            writeError(response, 403, "Restaurant owner access required");
             return;
         }
 
-        // Restaurant review GET routes are allowed for
-        // restaurant owners, customers and admins.
-        // Spring Security also checks these roles in SecurityConfig.
         if (restaurantReviewReadEndpoint
                 && !"RESTAURANT_OWNER".equals(role)
                 && !"CUSTOMER".equals(role)
                 && !"ADMIN".equals(role)) {
 
             SecurityContextHolder.clearContext();
-
-            writeError(
-                    response,
-                    403,
-                    "Access to restaurant reviews is not allowed"
-            );
+            writeError(response, 403, "Access to restaurant reviews is not allowed");
             return;
         }
 
-        // Only delivery partners can access delivery endpoints.
         if (deliveryPartnerEndpoint
                 && !"DELIVERY_PARTNER".equals(role)) {
 
             SecurityContextHolder.clearContext();
-
-            writeError(
-                    response,
-                    403,
-                    "Delivery partner access required"
-            );
+            writeError(response, 403, "Delivery partner access required");
             return;
         }
 
-        // Delivery partner access to their delivery and chat routes.
         if ("DELIVERY_PARTNER".equals(role)
                 && !deliveryPartnerEndpoint
                 && !sharedChatEndpoint) {
 
             SecurityContextHolder.clearContext();
-
             writeError(
                     response,
                     403,
@@ -279,14 +235,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        // Admin tokens can access admin routes and restaurant
-        // review GET routes, but not unrelated application routes.
         if ("ADMIN".equals(role)
                 && !adminEndpoint
                 && !restaurantReviewReadEndpoint) {
 
             SecurityContextHolder.clearContext();
-
             writeError(
                     response,
                     403,
@@ -295,23 +248,37 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        // Supported roles
         if (!"ADMIN".equals(role)
                 && !"RESTAURANT_OWNER".equals(role)
                 && !"CUSTOMER".equals(role)
                 && !"DELIVERY_PARTNER".equals(role)) {
 
             SecurityContextHolder.clearContext();
-
-            writeError(
-                    response,
-                    403,
-                    "Unsupported user role"
-            );
+            writeError(response, 403, "Unsupported user role");
             return;
         }
 
-        // Check customer account status
+        // Verify admin account exists and is active.
+        if ("ADMIN".equals(role)) {
+
+            Admin admin = adminRepository.findById(userId).orElse(null);
+
+            if (admin == null) {
+
+                SecurityContextHolder.clearContext();
+                writeError(response, 401, "Admin account not found");
+                return;
+            }
+
+            if (!admin.isActive()) {
+
+                SecurityContextHolder.clearContext();
+                writeError(response, 403, "Your admin account is inactive");
+                return;
+            }
+        }
+
+        // Verify customer account.
         if ("CUSTOMER".equals(role)) {
 
             Customer customer = customerRepository
@@ -321,19 +288,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (customer == null) {
 
                 SecurityContextHolder.clearContext();
-
-                writeError(
-                        response,
-                        401,
-                        "Customer account not found"
-                );
+                writeError(response, 401, "Customer account not found");
                 return;
             }
 
             if (!customer.isActive()) {
 
                 SecurityContextHolder.clearContext();
-
                 writeError(
                         response,
                         403,
@@ -343,30 +304,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
         }
 
-        // Check delivery partner account status
+        // Verify delivery partner account.
         if ("DELIVERY_PARTNER".equals(role)) {
 
             DeliveryPartner deliveryPartner =
-                    deliveryPartnerRepository
-                            .findById(userId)
-                            .orElse(null);
+                    deliveryPartnerRepository.findById(userId).orElse(null);
 
             if (deliveryPartner == null) {
 
                 SecurityContextHolder.clearContext();
-
-                writeError(
-                        response,
-                        401,
-                        "Delivery partner account not found"
-                );
+                writeError(response, 401, "Delivery partner account not found");
                 return;
             }
 
             if (!deliveryPartner.isActive()) {
 
                 SecurityContextHolder.clearContext();
-
                 writeError(
                         response,
                         403,
@@ -376,26 +329,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
         }
 
-        // Set authenticated principal and role authority
         String authority = "ROLE_" + role;
 
         UsernamePasswordAuthenticationToken authentication =
                 new UsernamePasswordAuthenticationToken(
                         userId,
                         null,
-                        List.of(
-                                new SimpleGrantedAuthority(authority)
-                        )
+                        List.of(new SimpleGrantedAuthority(authority))
                 );
 
         authentication.setDetails(
-                new WebAuthenticationDetailsSource()
-                        .buildDetails(request)
+                new WebAuthenticationDetailsSource().buildDetails(request)
         );
 
-        SecurityContextHolder
-                .getContext()
-                .setAuthentication(authentication);
+        SecurityContextHolder.getContext().setAuthentication(authentication);
 
         filterChain.doFilter(request, response);
     }
