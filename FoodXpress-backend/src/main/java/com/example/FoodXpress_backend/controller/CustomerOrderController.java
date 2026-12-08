@@ -38,20 +38,34 @@ public class CustomerOrderController {
     // ========================================================
 
     @PostMapping
-    public ResponseEntity<CustomerOrderResponse> placeOrder(
-            @Valid @RequestBody(required = false) PlaceOrderRequest request,
-            Authentication authentication) {
+public ResponseEntity<CustomerOrderResponse> placeOrder(
+        @Valid @RequestBody(required = false) PlaceOrderRequest request,
+        Authentication authentication) {
+
+    try {
+        Long customerId = getCustomerId(authentication);
+
+        System.out.println("========== PLACE ORDER DEBUG ==========");
+        System.out.println("Customer ID: " + customerId);
+        System.out.println("Request: " + request);
 
         CustomerOrderResponse response =
-                orderService.placeOrder(
-                        getCustomerId(authentication),
-                        request
-                );
+                orderService.placeOrder(customerId, request);
 
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(response);
+        System.out.println("Order created successfully: " + response.orderId());
+        System.out.println("=======================================");
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+
+    } catch (Exception exception) {
+
+        System.err.println("========== PLACE ORDER FAILED ==========");
+        exception.printStackTrace();
+        System.err.println("========================================");
+
+        throw exception;
     }
+}
 
     // ========================================================
     // GET ALL CUSTOMER ORDERS
