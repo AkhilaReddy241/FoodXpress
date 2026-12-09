@@ -160,6 +160,85 @@ public class LocalFileStorageService {
     }
 
     // ==========================================
+    // SAVE FOOD IMAGE - CLOUDINARY
+    // ==========================================
+
+    public String saveFoodImage(MultipartFile file) {
+
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Please upload a food image."
+            );
+        }
+
+        if (file.getSize() > MAX_FILE_SIZE) {
+            throw new IllegalArgumentException(
+                    "Food image must not exceed 10 MB."
+            );
+        }
+
+        String contentType = file.getContentType();
+
+        if (contentType == null ||
+                !ALLOWED_RESTAURANT_IMAGE_TYPES.contains(
+                        contentType.toLowerCase()
+                )) {
+
+            throw new IllegalArgumentException(
+                    "Food image must be JPG, PNG or WEBP."
+            );
+        }
+
+        if (cloudinaryCloudName.isBlank()
+                || cloudinaryApiKey.isBlank()
+                || cloudinaryApiSecret.isBlank()) {
+
+            throw new IllegalStateException(
+                    "Cloudinary configuration is missing. "
+                            + "Please configure Cloudinary environment variables."
+            );
+        }
+
+        try {
+
+            Cloudinary cloudinary = new Cloudinary(
+                    ObjectUtils.asMap(
+                            "cloud_name", cloudinaryCloudName,
+                            "api_key", cloudinaryApiKey,
+                            "api_secret", cloudinaryApiSecret,
+                            "secure", true
+                    )
+            );
+
+            Map<?, ?> uploadResult = cloudinary.uploader().upload(
+                    file.getBytes(),
+                    ObjectUtils.asMap(
+                            "folder", "foodxpress/food-items",
+                            "resource_type", "image"
+                    )
+            );
+
+            Object secureUrl = uploadResult.get("secure_url");
+
+            if (secureUrl == null || secureUrl.toString().isBlank()) {
+                throw new IllegalStateException(
+                        "Cloudinary did not return an image URL."
+                );
+            }
+
+            return secureUrl.toString();
+
+        } catch (Exception ex) {
+
+            throw new IllegalArgumentException(
+                    "Unable to upload food image to Cloudinary: "
+                            + ex.getMessage(),
+                    ex
+            );
+        }
+    }
+
+    // ==========================================
     // SAVE RESTAURANT PHOTO - CLOUDINARY
     // ==========================================
 
