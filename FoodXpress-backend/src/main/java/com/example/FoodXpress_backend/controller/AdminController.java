@@ -60,9 +60,7 @@ public class AdminController {
             @RequestBody Map<String, String> request) {
 
         try {
-            String email = request == null
-                    ? null
-                    : request.get("email");
+            String email = request == null ? null : request.get("email");
 
             String message =
                     adminLoginOtpService.sendLoginOtp(email);
@@ -90,62 +88,55 @@ public class AdminController {
     // VERIFY ADMIN LOGIN OTP
     // =========================
 
-   
-@PostMapping("/login/verify-otp")
-public ResponseEntity<?> verifyLoginOtp(
-        @RequestBody Map<String, String> request) {
+    @PostMapping("/login/verify-otp")
+    public ResponseEntity<?> verifyLoginOtp(
+            @RequestBody Map<String, String> request) {
 
-    try {
-        String email = request == null
-                ? null
-                : request.get("email");
+        try {
+            String email = request == null ? null : request.get("email");
+            String otp = request == null ? null : request.get("otp");
 
-        String otp = request == null
-                ? null
-                : request.get("otp");
+            String message =
+                    adminLoginOtpService.verifyLoginOtp(email, otp);
 
-        String message =
-                adminLoginOtpService.verifyLoginOtp(email, otp);
+            return ResponseEntity.ok(
+                    Map.of(
+                            "success", true,
+                            "message", message
+                    ));
 
-        return ResponseEntity.ok(
-                Map.of(
-                        "success", true,
-                        "message", message
-                ));
+        } catch (org.springframework.web.server.ResponseStatusException exception) {
 
-    } catch (org.springframework.web.server.ResponseStatusException exception) {
+            return ResponseEntity
+                    .status(exception.getStatusCode())
+                    .body(Map.of(
+                            "success", false,
+                            "message", exception.getReason() == null
+                                    ? "OTP verification failed."
+                                    : exception.getReason()
+                    ));
 
-        return ResponseEntity
-                .status(exception.getStatusCode())
-                .body(Map.of(
-                        "success", false,
-                        "message", exception.getReason() == null
-                                ? "OTP verification failed."
-                                : exception.getReason()
-                ));
+        } catch (IllegalArgumentException exception) {
 
-    } catch (IllegalArgumentException exception) {
+            return ResponseEntity
+                    .badRequest()
+                    .body(Map.of(
+                            "success", false,
+                            "message", safeMessage(exception)
+                    ));
 
-        return ResponseEntity
-                .badRequest()
-                .body(Map.of(
-                        "success", false,
-                        "message", safeMessage(exception)
-                ));
+        } catch (Exception exception) {
 
-    } catch (Exception exception) {
+            exception.printStackTrace();
 
-        exception.printStackTrace();
-
-        return ResponseEntity
-                .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(Map.of(
-                        "success", false,
-                        "message", "Unable to verify OTP right now."
-                ));
+            return ResponseEntity
+                    .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of(
+                            "success", false,
+                            "message", "Unable to verify OTP right now."
+                    ));
+        }
     }
-}
-
 
     // =========================
     // ADMIN LOGIN
@@ -163,6 +154,7 @@ public ResponseEntity<?> verifyLoginOtp(
             return ResponseEntity.ok(response);
 
         } catch (IllegalArgumentException exception) {
+
             return ResponseEntity
                     .status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("message", safeMessage(exception)));
@@ -235,6 +227,7 @@ public ResponseEntity<?> verifyLoginOtp(
                     adminService.getRestaurantDetails(id));
 
         } catch (IllegalArgumentException exception) {
+
             return ResponseEntity
                     .status(HttpStatus.NOT_FOUND)
                     .body(Map.of("message", safeMessage(exception)));
@@ -242,7 +235,7 @@ public ResponseEntity<?> verifyLoginOtp(
     }
 
     // =========================
-    // VIEW / DOWNLOAD FSSAI DOCUMENT
+    // VIEW FSSAI DOCUMENT
     // =========================
 
     @GetMapping("/restaurants/{id}/fssai-document")
@@ -259,6 +252,7 @@ public ResponseEntity<?> verifyLoginOtp(
                     MediaType.APPLICATION_OCTET_STREAM;
 
             if (filename != null) {
+
                 String lowerFilename = filename.toLowerCase();
 
                 if (lowerFilename.endsWith(".pdf")) {
@@ -266,6 +260,7 @@ public ResponseEntity<?> verifyLoginOtp(
 
                 } else if (lowerFilename.endsWith(".jpg")
                         || lowerFilename.endsWith(".jpeg")) {
+
                     mediaType = MediaType.IMAGE_JPEG;
 
                 } else if (lowerFilename.endsWith(".png")) {
@@ -279,11 +274,50 @@ public ResponseEntity<?> verifyLoginOtp(
                             HttpHeaders.CONTENT_DISPOSITION,
                             "inline; filename=\"" + filename + "\"")
                     .header("X-Content-Type-Options", "nosniff")
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
                     .body(document);
 
         } catch (IllegalArgumentException exception) {
+
             return ResponseEntity
                     .status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", safeMessage(exception)));
+        }
+    }
+
+    // =========================
+    // VERIFY FSSAI DOCUMENT
+    // =========================
+
+    @PatchMapping("/restaurants/{id}/fssai/verify")
+    public ResponseEntity<?> verifyFssai(
+            @PathVariable Long id) {
+
+        return performAction(
+                () -> adminService.verifyFssai(id));
+    }
+
+    // =========================
+    // REJECT FSSAI DOCUMENT
+    // =========================
+
+    @PatchMapping("/restaurants/{id}/fssai/reject")
+    public ResponseEntity<?> rejectFssai(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> request) {
+
+        try {
+            String reason = request == null
+                    ? null
+                    : request.get("reason");
+
+            return ResponseEntity.ok(
+                    adminService.rejectFssai(id, reason));
+
+        } catch (IllegalArgumentException exception) {
+
+            return ResponseEntity
+                    .badRequest()
                     .body(Map.of("message", safeMessage(exception)));
         }
     }
@@ -344,6 +378,7 @@ public ResponseEntity<?> verifyLoginOtp(
                             reason.trim()));
 
         } catch (IllegalArgumentException exception) {
+
             return ResponseEntity
                     .badRequest()
                     .body(Map.of("message", safeMessage(exception)));
@@ -440,6 +475,7 @@ public ResponseEntity<?> verifyLoginOtp(
                     adminService.getOrderDetails(id));
 
         } catch (IllegalArgumentException exception) {
+
             return ResponseEntity
                     .status(HttpStatus.NOT_FOUND)
                     .body(Map.of("message", safeMessage(exception)));
@@ -472,6 +508,7 @@ public ResponseEntity<?> verifyLoginOtp(
                     .body(response);
 
         } catch (IllegalArgumentException exception) {
+
             return ResponseEntity
                     .badRequest()
                     .body(Map.of("message", safeMessage(exception)));
@@ -500,6 +537,7 @@ public ResponseEntity<?> verifyLoginOtp(
                     Map.of("message", "Food category deleted successfully."));
 
         } catch (IllegalArgumentException exception) {
+
             return ResponseEntity
                     .badRequest()
                     .body(Map.of("message", safeMessage(exception)));
@@ -517,6 +555,7 @@ public ResponseEntity<?> verifyLoginOtp(
             return ResponseEntity.ok(action.get());
 
         } catch (IllegalArgumentException exception) {
+
             return ResponseEntity
                     .badRequest()
                     .body(Map.of("message", safeMessage(exception)));

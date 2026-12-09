@@ -17,8 +17,12 @@ import com.example.FoodXpress_backend.service.RestaurantOwnerService;
 import com.example.FoodXpress_backend.service.RestaurantOwnerPasswordResetService;
 import com.example.FoodXpress_backend.service.RestaurantOwnerRegistrationOtpService;
 
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.MediaTypeFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -263,11 +267,6 @@ public class RestaurantOwnerController {
     // UPDATE RESTAURANT OWNER PROFILE
     // ==========================================
 
-
-    // ==========================================
-    // UPDATE RESTAURANT OWNER PROFILE
-    // ==========================================
-
     @PutMapping(
             value = "/profile",
             consumes = MediaType.APPLICATION_JSON_VALUE
@@ -291,41 +290,39 @@ public class RestaurantOwnerController {
         }
     }
 
-
-
     // ==========================================
-// UPDATE RESTAURANT PROFILE PHOTO
-// ==========================================
+    // UPDATE RESTAURANT PROFILE PHOTO
+    // ==========================================
 
-@PutMapping(
-        value = "/profile/image",
-        consumes = MediaType.MULTIPART_FORM_DATA_VALUE
-)
-public ResponseEntity<?> updateRestaurantImage(
-        Authentication authentication,
+    @PutMapping(
+            value = "/profile/image",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE
+    )
+    public ResponseEntity<?> updateRestaurantImage(
+            Authentication authentication,
+            @RequestParam(
+                    value = "restaurantImage",
+                    required = false
+            )
+            MultipartFile restaurantImage) {
 
-        @RequestParam(
-                value = "restaurantImage",
-                required = false
-        )
-        MultipartFile restaurantImage) {
+        try {
+            Long ownerId = getAuthenticatedId(authentication);
 
-    try {
-        Long ownerId = getAuthenticatedId(authentication);
+            RestaurantOwnerProfileResponse profile =
+                    ownerService.updateRestaurantImage(
+                            ownerId,
+                            restaurantImage
+                    );
 
-        RestaurantOwnerProfileResponse profile =
-                ownerService.updateRestaurantImage(
-                        ownerId,
-                        restaurantImage
-                );
+            return ResponseEntity.ok(profile);
 
-        return ResponseEntity.ok(profile);
-
-    } catch (IllegalArgumentException ex) {
-        return ResponseEntity.badRequest().body(
-                Map.of("message", safeMessage(ex)));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(
+                    Map.of("message", safeMessage(ex)));
+        }
     }
-}
+
     // ==========================================
     // UPDATE FSSAI LICENCE DETAILS
     // ==========================================
@@ -369,6 +366,56 @@ public ResponseEntity<?> updateRestaurantImage(
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(
                     Map.of("message", safeMessage(ex)));
+        }
+    }
+
+    // ==========================================
+    // VIEW PRIVATE FSSAI DOCUMENT
+    // ==========================================
+
+    @GetMapping("/profile/fssai/document")
+    public ResponseEntity<?> viewFssaiDocument(
+            Authentication authentication) {
+
+        try {
+            Long ownerId = getAuthenticatedId(authentication);
+
+            Resource document =
+                    ownerService.getFssaiDocument(ownerId);
+
+            String filename = document.getFilename();
+
+            MediaType contentType = MediaTypeFactory
+                    .getMediaType(filename != null ? filename : "")
+                    .orElse(MediaType.APPLICATION_OCTET_STREAM);
+
+            HttpHeaders headers = new HttpHeaders();
+
+            headers.setContentType(contentType);
+
+            headers.setContentDisposition(
+                    ContentDisposition.inline()
+                            .filename(
+                                    filename != null
+                                            ? filename
+                                            : "fssai-document"
+                            )
+                            .build()
+            );
+
+            headers.set("X-Content-Type-Options", "nosniff");
+            headers.setCacheControl("no-store");
+
+            return new ResponseEntity<>(
+                    document,
+                    headers,
+                    HttpStatus.OK
+            );
+
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(
+                    Map.of("message", safeMessage(ex))
+            );
         }
     }
 
@@ -497,11 +544,20 @@ public ResponseEntity<?> updateRestaurantImage(
             response.put("restaurantId", restaurantId);
             response.put("restaurantName", restaurant.getName());
 
-            response.put("totalRevenue", totalRevenue.setScale(2, RoundingMode.HALF_UP));
-            response.put("paidCustomerPayments",
-                    paidCustomerPayments.setScale(2, RoundingMode.HALF_UP));
-            response.put("pendingCustomerPayments",
-                    pendingCustomerPayments.setScale(2, RoundingMode.HALF_UP));
+            response.put(
+                    "totalRevenue",
+                    totalRevenue.setScale(2, RoundingMode.HALF_UP)
+            );
+
+            response.put(
+                    "paidCustomerPayments",
+                    paidCustomerPayments.setScale(2, RoundingMode.HALF_UP)
+            );
+
+            response.put(
+                    "pendingCustomerPayments",
+                    pendingCustomerPayments.setScale(2, RoundingMode.HALF_UP)
+            );
 
             response.put("paidOrderCount", paidOrderCount);
             response.put("pendingOrderCount", pendingOrderCount);

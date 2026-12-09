@@ -12,6 +12,7 @@ import com.example.FoodXpress_backend.entity.RestaurantOwner;
 import com.example.FoodXpress_backend.repository.RestaurantOwnerRepository;
 import com.example.FoodXpress_backend.repository.RestaurantRepository;
 
+import org.springframework.core.io.Resource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -564,6 +565,28 @@ public class RestaurantOwnerService {
                 restaurantRepository.save(restaurant);
 
         return toProfileResponse(owner, savedRestaurant);
+    }
+
+    // ==========================================
+    // GET PRIVATE FSSAI DOCUMENT
+    // ==========================================
+
+    @Transactional(readOnly = true)
+    public Resource getFssaiDocument(Long ownerId) {
+
+        // Retrieve only the restaurant belonging to this owner.
+        Restaurant restaurant = getRestaurant(ownerId);
+
+        String filename = restaurant.getFssaiDocumentFilename();
+
+        if (filename == null || filename.isBlank()) {
+            throw new IllegalArgumentException(
+                    "No FSSAI document has been uploaded."
+            );
+        }
+
+        // Load from private storage, not a public URL.
+        return fileStorageService.loadFssaiDocument(filename);
     }
 
     // ==========================================

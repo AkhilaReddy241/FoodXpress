@@ -56,6 +56,10 @@ public class Restaurant {
     @Column(name = "rejection_reason", length = 1000)
     private String rejectionReason;
 
+    // ==========================================
+    // FSSAI DETAILS
+    // ==========================================
+
     @Column(name = "fssai_license_number", length = 14)
     private String fssaiLicenseNumber;
 
@@ -74,6 +78,16 @@ public class Restaurant {
         nullable = false
     )
     private String fssaiVerificationStatus = "PENDING";
+
+    // Separate reason for FSSAI rejection.
+    // This is different from restaurant application rejectionReason.
+
+    @Column(name = "fssai_verification_reason", length = 1000)
+    private String fssaiVerificationReason;
+
+    // ==========================================
+    // LOCATION
+    // ==========================================
 
     @Column(name = "latitude")
     private Double latitude;
@@ -132,6 +146,10 @@ public class Restaurant {
         this.freeDelivery = freeDelivery;
     }
 
+    // ==========================================
+    // PRE-PERSIST
+    // ==========================================
+
     @PrePersist
     public void onCreate() {
 
@@ -149,6 +167,11 @@ public class Restaurant {
 
         if (categoryUpdatedAt == null) {
             categoryUpdatedAt = registeredAt;
+        }
+
+        if (fssaiVerificationStatus == null
+                || fssaiVerificationStatus.isBlank()) {
+            fssaiVerificationStatus = "PENDING";
         }
     }
 
@@ -256,6 +279,10 @@ public class Restaurant {
         this.rejectionReason = rejectionReason;
     }
 
+    // ==========================================
+    // FSSAI GETTERS AND SETTERS
+    // ==========================================
+
     public String getFssaiLicenseNumber() {
         return fssaiLicenseNumber;
     }
@@ -295,6 +322,18 @@ public class Restaurant {
     public void setFssaiVerificationStatus(String status) {
         this.fssaiVerificationStatus = status;
     }
+
+    public String getFssaiVerificationReason() {
+        return fssaiVerificationReason;
+    }
+
+    public void setFssaiVerificationReason(String reason) {
+        this.fssaiVerificationReason = reason;
+    }
+
+    // ==========================================
+    // LOCATION GETTERS AND SETTERS
+    // ==========================================
 
     public Double getLatitude() {
         return latitude;

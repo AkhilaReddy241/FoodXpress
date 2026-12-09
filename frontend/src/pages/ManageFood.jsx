@@ -638,7 +638,7 @@ function ManageFood() {
             className="navbar-brand d-flex align-items-center gap-2 me-3"
             style={{ textDecoration: "none" }}
           >
-            ♨ Food <span style={{ color: "#d9a2ff" }}>Xpress</span>
+            ♨️ Food <span style={{ color: "#d9a2ff" }}>Xpress</span>
           </Link>
 
           <div className="d-flex align-items-center gap-2 gap-md-3">

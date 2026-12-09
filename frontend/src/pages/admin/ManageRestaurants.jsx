@@ -5,24 +5,12 @@ const API_BASE_URL = import.meta.env.DEV
   ? "http://localhost:8080"
   : "https://foodxpress-fmpb.onrender.com";
 
-// =========================
-// RESTAURANT IMAGE URL FIX
-// =========================
-
 const getImageSrc = (imageUrl) => {
-  if (!imageUrl || typeof imageUrl !== "string") {
-    return "";
-  }
+  if (!imageUrl || typeof imageUrl !== "string") return "";
 
   const trimmedUrl = imageUrl.trim();
+  if (!trimmedUrl) return "";
 
-  if (!trimmedUrl) {
-    return "";
-  }
-
-  // Replace localhost backend URL with the correct environment URL.
-  // Local: http://localhost:8080/uploads/...
-  // Production: https://foodxpress-fmpb.onrender.com/uploads/...
   if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(trimmedUrl)) {
     return trimmedUrl.replace(
       /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i,
@@ -30,12 +18,10 @@ const getImageSrc = (imageUrl) => {
     );
   }
 
-  // Handle relative image paths such as /uploads/restaurants/image.jpg
   if (trimmedUrl.startsWith("/")) {
     return `${API_BASE_URL}${trimmedUrl}`;
   }
 
-  // Keep already-correct absolute URLs unchanged.
   return trimmedUrl;
 };
 
@@ -55,9 +41,21 @@ function ManageRestaurants() {
   const [loadingRestaurantDetails, setLoadingRestaurantDetails] =
     useState(false);
 
+  // Restaurant application rejection
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [rejectingRestaurant, setRejectingRestaurant] = useState(null);
   const [rejectionReason, setRejectionReason] = useState("");
+
+  // FSSAI rejection
+  const [showFssaiRejectModal, setShowFssaiRejectModal] = useState(false);
+  const [fssaiRejectReason, setFssaiRejectReason] = useState("");
+
+  // FSSAI document preview
+  const [fssaiDocumentUrl, setFssaiDocumentUrl] = useState("");
+  const [fssaiDocumentType, setFssaiDocumentType] = useState("");
+  const [fssaiDocumentName, setFssaiDocumentName] = useState("");
+  const [loadingFssaiDocument, setLoadingFssaiDocument] = useState(false);
+  const [fssaiDocumentError, setFssaiDocumentError] = useState("");
 
   // =========================
   // ADMIN SESSION
@@ -67,16 +65,45 @@ function ManageRestaurants() {
     localStorage.removeItem("adminToken");
     localStorage.removeItem("adminName");
     localStorage.removeItem("adminEmail");
-
     navigate("/admin/login", { replace: true });
   };
 
+  const getAdminToken = () => localStorage.getItem("adminToken");
+
   const showSuccessMessage = (message) => {
     setSuccess(message);
+    window.setTimeout(() => setSuccess(""), 4000);
+  };
 
-    window.setTimeout(() => {
-      setSuccess("");
-    }, 4000);
+  const parseResponse = async (response) => {
+    const responseText = await response.text();
+
+    if (!responseText) return {};
+
+    try {
+      return JSON.parse(responseText);
+    } catch {
+      return { message: responseText };
+    }
+  };
+
+  const handleApiError = (response, data, fallback) => {
+    if (response.status === 401) {
+      clearAdminSession();
+      return;
+    }
+
+    if (response.status === 403) {
+      throw new Error(
+        "Access denied. You are not authorized to perform this action."
+      );
+    }
+
+    if (!response.ok) {
+      throw new Error(
+        data?.message || data?.error || fallback
+      );
+    }
   };
 
   // =========================
@@ -84,7 +111,7 @@ function ManageRestaurants() {
   // =========================
 
   const loadRestaurants = useCallback(async () => {
-    const token = localStorage.getItem("adminToken");
+    const token = getAdminToken();
 
     if (!token) {
       navigate("/admin/login", { replace: true });
@@ -107,17 +134,7 @@ function ManageRestaurants() {
         }
       );
 
-      const responseText = await response.text();
-
-      let data = [];
-
-      if (responseText) {
-        try {
-          data = JSON.parse(responseText);
-        } catch {
-          data = [];
-        }
-      }
+      const data = await parseResponse(response);
 
       if (response.status === 401) {
         clearAdminSession();
@@ -134,7 +151,6 @@ function ManageRestaurants() {
         throw new Error(
           data?.message ||
             data?.error ||
-            responseText ||
             "Unable to load restaurants."
         );
       }
@@ -152,8 +168,39 @@ function ManageRestaurants() {
     loadRestaurants();
   }, [loadRestaurants]);
 
+  // Revoke temporary document URLs when replaced or when the component closes.
+  useEffect(() => {
+    return () => {
+      if (fssaiDocumentUrl) {
+        URL.revokeObjectURL(fssaiDocumentUrl);
+      }
+    };
+  }, [fssaiDocumentUrl]);
+
   // =========================
-  // ADMIN RESTAURANT ACTIONS
+  // UPDATE RESTAURANT IN UI
+  // =========================
+
+  const updateRestaurantInState = (updatedRestaurant) => {
+    if (!updatedRestaurant?.id) return;
+
+    setRestaurants((previous) =>
+      previous.map((item) =>
+        item.id === updatedRestaurant.id
+          ? { ...item, ...updatedRestaurant }
+          : item
+      )
+    );
+
+    setSelectedRestaurant((previous) =>
+      previous?.id === updatedRestaurant.id
+        ? { ...previous, ...updatedRestaurant }
+        : previous
+    );
+  };
+
+  // =========================
+  // RESTAURANT APPROVAL ACTIONS
   // =========================
 
   const performAction = async (
@@ -162,7 +209,7 @@ function ManageRestaurants() {
     label,
     requestBody = null
   ) => {
-    const token = localStorage.getItem("adminToken");
+    const token = getAdminToken();
 
     if (!token) {
       navigate("/admin/login", { replace: true });
@@ -194,17 +241,7 @@ function ManageRestaurants() {
         }
       );
 
-      const responseText = await response.text();
-
-      let data = {};
-
-      if (responseText) {
-        try {
-          data = JSON.parse(responseText);
-        } catch {
-          data = {};
-        }
-      }
+      const data = await parseResponse(response);
 
       if (response.status === 401) {
         clearAdminSession();
@@ -221,8 +258,7 @@ function ManageRestaurants() {
         throw new Error(
           data?.message ||
             data?.error ||
-            responseText ||
-            `Unable to ${label.toLowerCase()}.`
+            `Unable to complete ${label.toLowerCase()}.`
         );
       }
 
@@ -231,7 +267,6 @@ function ManageRestaurants() {
       setRejectionReason("");
 
       await loadRestaurants();
-
       showSuccessMessage(`${label} successful.`);
     } catch (err) {
       console.error(`Error performing ${action}:`, err);
@@ -242,7 +277,7 @@ function ManageRestaurants() {
   };
 
   // =========================
-  // REJECTION MODAL
+  // RESTAURANT REJECTION
   // =========================
 
   const openRejectModal = (restaurant) => {
@@ -263,11 +298,6 @@ function ManageRestaurants() {
 
   const confirmRejection = () => {
     const reason = rejectionReason.trim();
-
-    if (!reason) {
-      setError("Please enter a rejection reason.");
-      return;
-    }
 
     if (reason.length < 5) {
       setError("Rejection reason must contain at least 5 characters.");
@@ -297,7 +327,7 @@ function ManageRestaurants() {
   // =========================
 
   const openViewModal = async (restaurant) => {
-    const token = localStorage.getItem("adminToken");
+    const token = getAdminToken();
 
     if (!token) {
       navigate("/admin/login", { replace: true });
@@ -309,6 +339,7 @@ function ManageRestaurants() {
       return;
     }
 
+    closeFssaiDocumentPreview();
     setError("");
     setSuccess("");
     setLoadingRestaurantDetails(true);
@@ -328,17 +359,7 @@ function ManageRestaurants() {
         }
       );
 
-      const responseText = await response.text();
-
-      let data = {};
-
-      if (responseText) {
-        try {
-          data = JSON.parse(responseText);
-        } catch {
-          data = {};
-        }
-      }
+      const data = await parseResponse(response);
 
       if (response.status === 401) {
         setShowViewModal(false);
@@ -363,7 +384,6 @@ function ManageRestaurants() {
         throw new Error(
           data?.message ||
             data?.error ||
-            responseText ||
             "Unable to load restaurant details."
         );
       }
@@ -372,16 +392,12 @@ function ManageRestaurants() {
 
       setRestaurants((previous) =>
         previous.map((item) =>
-          item.id === data.id ? data : item
+          item.id === data.id ? { ...item, ...data } : item
         )
       );
     } catch (err) {
       console.error("Error loading restaurant details:", err);
-
-      setError(
-        err?.message || "Unable to load restaurant details."
-      );
-
+      setError(err?.message || "Unable to load restaurant details.");
       setShowViewModal(false);
       setSelectedRestaurant(null);
     } finally {
@@ -390,9 +406,333 @@ function ManageRestaurants() {
   };
 
   const closeViewModal = () => {
+    closeFssaiDocumentPreview();
     setShowViewModal(false);
     setSelectedRestaurant(null);
     setLoadingRestaurantDetails(false);
+    setShowFssaiRejectModal(false);
+    setFssaiRejectReason("");
+  };
+
+  // =========================
+  // FSSAI DOCUMENT PREVIEW
+  // =========================
+
+  const closeFssaiDocumentPreview = () => {
+    setFssaiDocumentUrl((previous) => {
+      if (previous) {
+        URL.revokeObjectURL(previous);
+      }
+      return "";
+    });
+
+    setFssaiDocumentType("");
+    setFssaiDocumentName("");
+    setFssaiDocumentError("");
+  };
+
+  const getFssaiFilename = (restaurant) => {
+    return (
+      restaurant?.fssaiDocumentFilename ||
+      `fssai-document-${restaurant?.id || "restaurant"}`
+    );
+  };
+
+  const loadFssaiDocument = async (restaurant, download = false) => {
+    const token = getAdminToken();
+
+    if (!token) {
+      navigate("/admin/login", { replace: true });
+      return;
+    }
+
+    if (!restaurant?.id) {
+      setFssaiDocumentError("Restaurant ID is missing.");
+      return;
+    }
+
+    setLoadingFssaiDocument(true);
+    setFssaiDocumentError("");
+
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/admin/restaurants/${restaurant.id}/fssai-document`,
+        {
+          method: "GET",
+          cache: "no-store",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/pdf,image/jpeg,image/png,*/*",
+          },
+        }
+      );
+
+      if (response.status === 401) {
+        clearAdminSession();
+        return;
+      }
+
+      if (response.status === 403) {
+        throw new Error(
+          "You are not authorized to access this FSSAI document."
+        );
+      }
+
+      if (response.status === 404) {
+        throw new Error(
+          "FSSAI document was not found. The owner may need to upload it again."
+        );
+      }
+
+      if (!response.ok) {
+        const data = await parseResponse(response);
+        throw new Error(
+          data?.message || "Unable to load the FSSAI document."
+        );
+      }
+
+      const blob = await response.blob();
+
+      if (!blob || blob.size === 0) {
+        throw new Error("The uploaded FSSAI document is empty.");
+      }
+
+      const filename = getFssaiFilename(restaurant);
+      const contentType = (
+        blob.type ||
+        response.headers.get("Content-Type") ||
+        ""
+      ).toLowerCase();
+
+      let fileType = "";
+
+      if (
+        contentType.includes("pdf") ||
+        filename.toLowerCase().endsWith(".pdf")
+      ) {
+        fileType = "pdf";
+      } else if (
+        contentType.includes("png") ||
+        filename.toLowerCase().endsWith(".png")
+      ) {
+        fileType = "image";
+      } else if (
+        contentType.includes("jpeg") ||
+        contentType.includes("jpg") ||
+        filename.toLowerCase().endsWith(".jpg") ||
+        filename.toLowerCase().endsWith(".jpeg")
+      ) {
+        fileType = "image";
+      } else {
+        throw new Error(
+          "Unsupported document format. Only PDF, JPG and PNG are supported."
+        );
+      }
+
+      const objectUrl = URL.createObjectURL(blob);
+
+      if (download) {
+        const link = document.createElement("a");
+        link.href = objectUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+
+        URL.revokeObjectURL(objectUrl);
+      } else {
+        closeFssaiDocumentPreview();
+        setFssaiDocumentUrl(objectUrl);
+        setFssaiDocumentType(fileType);
+        setFssaiDocumentName(filename);
+      }
+    } catch (err) {
+      console.error("FSSAI document error:", err);
+      setFssaiDocumentError(
+        err?.message || "Unable to access FSSAI document."
+      );
+    } finally {
+      setLoadingFssaiDocument(false);
+    }
+  };
+
+  // =========================
+  // FSSAI VERIFY
+  // =========================
+
+  const verifyFssai = async () => {
+    const restaurantId = selectedRestaurant?.id;
+    const token = getAdminToken();
+
+    if (!restaurantId || !token) {
+      if (!token) navigate("/admin/login", { replace: true });
+      return;
+    }
+
+    if (!hasFssaiDocument) {
+      setError("This restaurant has not uploaded an FSSAI document.");
+      return;
+    }
+
+    if (
+      String(selectedRestaurant.fssaiVerificationStatus || "PENDING")
+        .toUpperCase() !== "PENDING"
+    ) {
+      setError("Only pending FSSAI documents can be verified.");
+      return;
+    }
+
+    setBusyId(restaurantId);
+    setError("");
+    setSuccess("");
+
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/admin/restaurants/${restaurantId}/fssai/verify`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/json",
+          },
+        }
+      );
+
+      const data = await parseResponse(response);
+
+      if (response.status === 401) {
+        clearAdminSession();
+        return;
+      }
+
+      if (response.status === 403) {
+        throw new Error(
+          "You are not authorized to verify FSSAI documents."
+        );
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          data?.message || data?.error || "Unable to verify FSSAI document."
+        );
+      }
+
+      updateRestaurantInState(data);
+      await loadRestaurants();
+
+      // Keep the details modal showing the updated record.
+      setSelectedRestaurant((previous) =>
+        previous?.id === restaurantId
+          ? { ...previous, ...data }
+          : previous
+      );
+
+      showSuccessMessage(
+        "FSSAI document verified successfully. Restaurant approval status was not changed."
+      );
+    } catch (err) {
+      console.error("FSSAI verification error:", err);
+      setError(err?.message || "Unable to verify FSSAI document.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  // =========================
+  // FSSAI REJECTION
+  // =========================
+
+  const openFssaiRejectModal = () => {
+    setError("");
+    setFssaiRejectReason("");
+    setShowFssaiRejectModal(true);
+  };
+
+  const closeFssaiRejectModal = () => {
+    if (busyId !== null) return;
+
+    setShowFssaiRejectModal(false);
+    setFssaiRejectReason("");
+  };
+
+  const confirmFssaiRejection = async () => {
+    const reason = fssaiRejectReason.trim();
+    const restaurantId = selectedRestaurant?.id;
+    const token = getAdminToken();
+
+    if (reason.length < 5) {
+      setError("FSSAI rejection reason must contain at least 5 characters.");
+      return;
+    }
+
+    if (reason.length > 1000) {
+      setError("FSSAI rejection reason cannot exceed 1000 characters.");
+      return;
+    }
+
+    if (!restaurantId || !token) {
+      if (!token) navigate("/admin/login", { replace: true });
+      return;
+    }
+
+    setBusyId(restaurantId);
+    setError("");
+    setSuccess("");
+
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/admin/restaurants/${restaurantId}/fssai/reject`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ reason }),
+        }
+      );
+
+      const data = await parseResponse(response);
+
+      if (response.status === 401) {
+        clearAdminSession();
+        return;
+      }
+
+      if (response.status === 403) {
+        throw new Error(
+          "You are not authorized to reject FSSAI documents."
+        );
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          data?.message || data?.error || "Unable to reject FSSAI document."
+        );
+      }
+
+      updateRestaurantInState(data);
+      setShowFssaiRejectModal(false);
+      setFssaiRejectReason("");
+
+      await loadRestaurants();
+
+      setSelectedRestaurant((previous) =>
+        previous?.id === restaurantId
+          ? { ...previous, ...data }
+          : previous
+      );
+
+      showSuccessMessage(
+        "FSSAI document rejected. The restaurant application status was not changed."
+      );
+    } catch (err) {
+      console.error("FSSAI rejection error:", err);
+      setError(err?.message || "Unable to reject FSSAI document.");
+    } finally {
+      setBusyId(null);
+    }
   };
 
   // =========================
@@ -427,6 +767,7 @@ function ManageRestaurants() {
       restaurant.state,
       restaurant.pincode,
       restaurant.fssaiLicenseNumber,
+      restaurant.fssaiVerificationReason,
       restaurant.rejectionReason,
       restaurant.restaurantCategory,
     ];
@@ -438,8 +779,7 @@ function ManageRestaurants() {
       );
 
     const matchesFilter =
-      filter === "ALL" ||
-      restaurant.approvalStatus === filter;
+      filter === "ALL" || restaurant.approvalStatus === filter;
 
     return matchesSearch && matchesFilter;
   });
@@ -450,30 +790,18 @@ function ManageRestaurants() {
 
   const getStatusStyle = (status, active) => {
     if (status === "PENDING") {
-      return {
-        background: "#fff3cd",
-        color: "#856404",
-      };
+      return { background: "#fff3cd", color: "#856404" };
     }
 
     if (status === "REJECTED") {
-      return {
-        background: "#f8d7da",
-        color: "#842029",
-      };
+      return { background: "#f8d7da", color: "#842029" };
     }
 
     if (!active) {
-      return {
-        background: "#e9ecef",
-        color: "#495057",
-      };
+      return { background: "#e9ecef", color: "#495057" };
     }
 
-    return {
-      background: "#d1e7dd",
-      color: "#0f5132",
-    };
+    return { background: "#d1e7dd", color: "#0f5132" };
   };
 
   const getStatusLabel = (restaurant) => {
@@ -484,49 +812,28 @@ function ManageRestaurants() {
     return restaurant.active ? "ACTIVE" : "INACTIVE";
   };
 
-  // =========================
-  // AUTOMATIC TIER HELPERS
-  // =========================
-
   const getTierStyle = (category) => {
     const styles = {
-      NEW: {
-        background: "#e8f0fe",
-        color: "#174ea6",
-      },
-      STANDARD: {
-        background: "#fff3cd",
-        color: "#856404",
-      },
-      PREMIUM: {
-        background: "#f1e4ff",
-        color: "#641bc2",
-      },
+      NEW: { background: "#e8f0fe", color: "#174ea6" },
+      STANDARD: { background: "#fff3cd", color: "#856404" },
+      PREMIUM: { background: "#f1e4ff", color: "#641bc2" },
     };
 
     return styles[category] || styles.NEW;
   };
 
   const getCommission = (restaurant) => {
-    if (restaurant?.approvalStatus !== "APPROVED") {
-      return "—";
-    }
+    if (restaurant?.approvalStatus !== "APPROVED") return "—";
 
     const rate = Number(restaurant.commissionRate);
 
-    return Number.isFinite(rate)
-      ? `${rate.toFixed(2)}%`
-      : "—";
+    return Number.isFinite(rate) ? `${rate.toFixed(2)}%` : "—";
   };
 
   const getProgress = (restaurant) => {
-    if (restaurant?.approvalStatus !== "APPROVED") {
-      return 0;
-    }
+    if (restaurant?.approvalStatus !== "APPROVED") return 0;
 
-    const progress = Number(
-      restaurant.premiumProgressPercent ?? 0
-    );
+    const progress = Number(restaurant.premiumProgressPercent ?? 0);
 
     if (!Number.isFinite(progress)) return 0;
 
@@ -534,18 +841,12 @@ function ManageRestaurants() {
   };
 
   const getDaysSinceApproval = (restaurant) => {
-    if (restaurant?.approvalStatus !== "APPROVED") {
-      return "—";
-    }
-
+    if (restaurant?.approvalStatus !== "APPROVED") return "—";
     return `${restaurant.daysSinceApproval ?? 0} days`;
   };
 
   const getCompletedOrders = (restaurant) => {
-    if (restaurant?.approvalStatus !== "APPROVED") {
-      return "—";
-    }
-
+    if (restaurant?.approvalStatus !== "APPROVED") return "—";
     return restaurant.completedOrders ?? 0;
   };
 
@@ -553,21 +854,13 @@ function ManageRestaurants() {
   // GENERIC VALUE HELPERS
   // =========================
 
-  const getValue = (
-    restaurant,
-    possibleNames,
-    fallback = "—"
-  ) => {
+  const getValue = (restaurant, possibleNames, fallback = "—") => {
     if (!restaurant) return fallback;
 
     for (const name of possibleNames) {
       const value = restaurant[name];
 
-      if (
-        value !== undefined &&
-        value !== null &&
-        value !== ""
-      ) {
+      if (value !== undefined && value !== null && value !== "") {
         return value;
       }
     }
@@ -592,28 +885,11 @@ function ManageRestaurants() {
       .replace(/^./, (char) => char.toUpperCase());
 
   const formatFieldValue = (value) => {
-    if (
-      value === null ||
-      value === undefined ||
-      value === ""
-    ) {
-      return "—";
-    }
-
-    if (typeof value === "boolean") {
-      return value ? "Yes" : "No";
-    }
-
-    if (typeof value === "object") {
-      return JSON.stringify(value, null, 2);
-    }
-
+    if (value === null || value === undefined || value === "") return "—";
+    if (typeof value === "boolean") return value ? "Yes" : "No";
+    if (typeof value === "object") return JSON.stringify(value, null, 2);
     return String(value);
   };
-
-  // =========================
-  // RATING
-  // =========================
 
   const getRating = (restaurant) => {
     const rating = getValue(
@@ -633,25 +909,13 @@ function ManageRestaurants() {
     const rounded = Math.round(rating);
 
     return (
-      <div
-        style={{
-          fontSize: "25px",
-          letterSpacing: "2px",
-          color: "#f5a623",
-        }}
-      >
+      <div style={{ fontSize: "25px", letterSpacing: "2px", color: "#f5a623" }}>
         {[1, 2, 3, 4, 5].map((star) => (
-          <span key={star}>
-            {star <= rounded ? "★" : "☆"}
-          </span>
+          <span key={star}>{star <= rounded ? "★" : "☆"}</span>
         ))}
       </div>
     );
   };
-
-  // =========================
-  // OPEN STATUS
-  // =========================
 
   const getOpenStatus = (restaurant) => {
     const value = getValue(
@@ -661,20 +925,15 @@ function ManageRestaurants() {
     );
 
     if (value === null) return null;
-
     if (typeof value === "boolean") return value;
 
     const normalized = String(value).toLowerCase().trim();
 
-    if (
-      ["true", "open", "opened", "yes", "1"].includes(normalized)
-    ) {
+    if (["true", "open", "opened", "yes", "1"].includes(normalized)) {
       return true;
     }
 
-    if (
-      ["false", "closed", "close", "no", "0"].includes(normalized)
-    ) {
+    if (["false", "closed", "close", "no", "0"].includes(normalized)) {
       return false;
     }
 
@@ -736,7 +995,6 @@ function ManageRestaurants() {
       )
     : null;
 
-  // Convert the backend image URL to the correct environment URL.
   const resolvedRestaurantImage = getImageSrc(restaurantImage);
 
   const restaurantAddress = selectedRestaurant
@@ -756,29 +1014,17 @@ function ManageRestaurants() {
   const ownerAddress = selectedRestaurant
     ? getValue(
         selectedRestaurant,
-        [
-          "ownerAddress",
-          "ownerFullAddress",
-          "ownerAddressLine",
-        ],
+        ["ownerAddress", "ownerFullAddress", "ownerAddressLine"],
         null
       )
     : null;
 
   const restaurantCity = selectedRestaurant
-    ? getValue(
-        selectedRestaurant,
-        ["city", "restaurantCity", "ownerCity"],
-        null
-      )
+    ? getValue(selectedRestaurant, ["city", "restaurantCity", "ownerCity"], null)
     : null;
 
   const restaurantState = selectedRestaurant
-    ? getValue(
-        selectedRestaurant,
-        ["state", "restaurantState", "ownerState"],
-        null
-      )
+    ? getValue(selectedRestaurant, ["state", "restaurantState", "ownerState"], null)
     : null;
 
   const restaurantPincode = selectedRestaurant
@@ -799,19 +1045,12 @@ function ManageRestaurants() {
     restaurantCity,
     restaurantState,
     restaurantPincode,
-  ].filter(
-    (value) =>
-      value !== undefined &&
-      value !== null &&
-      value !== ""
-  );
+  ].filter((value) => value !== undefined && value !== null && value !== "");
 
   const completeAddress =
     restaurantAddress ||
     ownerAddress ||
-    (addressParts.length > 0
-      ? addressParts.join(", ")
-      : "—");
+    (addressParts.length > 0 ? addressParts.join(", ") : "—");
 
   const deliveryTime = selectedRestaurant
     ? getValue(selectedRestaurant, [
@@ -833,11 +1072,7 @@ function ManageRestaurants() {
   const freeDelivery = selectedRestaurant
     ? getValue(
         selectedRestaurant,
-        [
-          "freeDelivery",
-          "offerFreeDelivery",
-          "isFreeDelivery",
-        ],
+        ["freeDelivery", "offerFreeDelivery", "isFreeDelivery"],
         null
       )
     : null;
@@ -845,36 +1080,23 @@ function ManageRestaurants() {
   const description = selectedRestaurant
     ? getValue(
         selectedRestaurant,
-        [
-          "description",
-          "restaurantDescription",
-          "about",
-        ]
+        ["description", "restaurantDescription", "about"]
       )
     : "—";
 
   const restaurantEmail = selectedRestaurant
-    ? getValue(selectedRestaurant, [
-        "email",
-        "restaurantEmail",
-        "ownerEmail",
-      ])
+    ? getValue(selectedRestaurant, ["email", "restaurantEmail", "ownerEmail"])
     : "—";
 
   const restaurantPhone = selectedRestaurant
-    ? getValue(selectedRestaurant, [
-        "phone",
-        "phoneNumber",
-        "restaurantPhone",
-        "ownerPhone",
-      ])
+    ? getValue(
+        selectedRestaurant,
+        ["phone", "phoneNumber", "restaurantPhone", "ownerPhone"]
+      )
     : "—";
 
   const cuisine = selectedRestaurant
-    ? getValue(selectedRestaurant, [
-        "cuisine",
-        "cuisineType",
-      ])
+    ? getValue(selectedRestaurant, ["cuisine", "cuisineType"])
     : "—";
 
   // =========================
@@ -894,59 +1116,36 @@ function ManageRestaurants() {
     : "—";
 
   const fssaiVerificationStatus = selectedRestaurant
-    ? getValue(
-        selectedRestaurant,
-        ["fssaiVerificationStatus"],
-        "PENDING"
-      )
+    ? getValue(selectedRestaurant, ["fssaiVerificationStatus"], "PENDING")
     : "—";
 
-  const fssaiDocumentUploaded = selectedRestaurant
-    ? getValue(
-        selectedRestaurant,
-        [
-          "fssaiDocumentUploaded",
-          "fssaiDocumentFilename",
-        ],
-        false
-      )
-    : false;
+  const fssaiVerificationReason = selectedRestaurant
+    ? getValue(selectedRestaurant, ["fssaiVerificationReason"], "")
+    : "";
 
-  const hasFssaiDocument =
-    fssaiDocumentUploaded === true ||
-    (
-      typeof fssaiDocumentUploaded === "string" &&
-      fssaiDocumentUploaded.trim() !== "" &&
-      fssaiDocumentUploaded.toLowerCase() !== "false"
-    );
+  const hasFssaiDocument = Boolean(
+    selectedRestaurant?.fssaiDocumentUploaded === true ||
+      (
+        typeof selectedRestaurant?.fssaiDocumentFilename === "string" &&
+        selectedRestaurant.fssaiDocumentFilename.trim() !== ""
+      )
+  );
+
+  const isFssaiPending =
+    String(fssaiVerificationStatus).toUpperCase() === "PENDING";
 
   const getFssaiStatusStyle = (status) => {
     const normalized = String(status || "").toUpperCase();
 
-    if (
-      normalized === "VERIFIED" ||
-      normalized === "APPROVED"
-    ) {
-      return {
-        background: "#d1e7dd",
-        color: "#0f5132",
-      };
+    if (normalized === "VERIFIED" || normalized === "APPROVED") {
+      return { background: "#d1e7dd", color: "#0f5132" };
     }
 
-    if (
-      normalized === "REJECTED" ||
-      normalized === "INVALID"
-    ) {
-      return {
-        background: "#f8d7da",
-        color: "#842029",
-      };
+    if (normalized === "REJECTED" || normalized === "INVALID") {
+      return { background: "#f8d7da", color: "#842029" };
     }
 
-    return {
-      background: "#fff3cd",
-      color: "#856404",
-    };
+    return { background: "#fff3cd", color: "#856404" };
   };
 
   // =========================
@@ -1028,6 +1227,7 @@ function ManageRestaurants() {
     "fssaiValidFrom",
     "fssaiValidUntil",
     "fssaiVerificationStatus",
+    "fssaiVerificationReason",
     "fssaiDocumentUploaded",
     "fssaiDocumentFilename",
     "rejectionReason",
@@ -1055,18 +1255,15 @@ function ManageRestaurants() {
   const totalRestaurants = restaurants.length;
 
   const pendingRestaurants = restaurants.filter(
-    (restaurant) =>
-      restaurant.approvalStatus === "PENDING"
+    (restaurant) => restaurant.approvalStatus === "PENDING"
   ).length;
 
   const approvedRestaurants = restaurants.filter(
-    (restaurant) =>
-      restaurant.approvalStatus === "APPROVED"
+    (restaurant) => restaurant.approvalStatus === "APPROVED"
   ).length;
 
   const rejectedRestaurants = restaurants.filter(
-    (restaurant) =>
-      restaurant.approvalStatus === "REJECTED"
+    (restaurant) => restaurant.approvalStatus === "REJECTED"
   ).length;
 
   // =========================
@@ -1076,10 +1273,7 @@ function ManageRestaurants() {
   return (
     <div
       className="admin-restaurants-responsive"
-      style={{
-        minHeight: "100vh",
-        background: "#f8f5ff",
-      }}
+      style={{ minHeight: "100vh", background: "#f8f5ff" }}
     >
       <style>{`
         .admin-restaurants-responsive {
@@ -1252,6 +1446,23 @@ function ManageRestaurants() {
           background: #4f149c !important;
         }
 
+        .fssai-preview {
+          width: 100%;
+          height: 65vh;
+          min-height: 350px;
+          border: 1px solid #e9ddff;
+          border-radius: 10px;
+          background: #f8f5ff;
+        }
+
+        .fssai-preview-image {
+          max-width: 100%;
+          max-height: 65vh;
+          object-fit: contain;
+          display: block;
+          margin: auto;
+        }
+
         @media (max-width: 767.98px) {
           .admin-restaurants-responsive nav {
             padding-top: 12px;
@@ -1339,8 +1550,7 @@ function ManageRestaurants() {
         style={{ background: "#351078" }}
       >
         <span className="navbar-brand fw-bold">
-          <span style={{ color: "#ff8a00" }}>♨</span>{" "}
-          Food Xpress Admin
+          <span style={{ color: "#ff8a00" }}>♨</span> Food Xpress Admin
         </span>
 
         <button
@@ -1357,10 +1567,7 @@ function ManageRestaurants() {
 
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
           <div>
-            <h3
-              className="fw-bold mb-1"
-              style={{ color: "#351078" }}
-            >
+            <h3 className="fw-bold mb-1" style={{ color: "#351078" }}>
               Manage Restaurants
             </h3>
 
@@ -1373,9 +1580,7 @@ function ManageRestaurants() {
             <button
               type="button"
               className="btn text-white analytics-button"
-              onClick={() =>
-                navigate("/admin/restaurants/analytics")
-              }
+              onClick={() => navigate("/admin/restaurants/analytics")}
             >
               📊 View Analytics
             </button>
@@ -1396,34 +1601,16 @@ function ManageRestaurants() {
 
         <div className="row g-3 mb-4">
           {[
-            {
-              label: "Total Restaurants",
-              value: totalRestaurants,
-            },
-            {
-              label: "Pending Approvals",
-              value: pendingRestaurants,
-            },
-            {
-              label: "Approved",
-              value: approvedRestaurants,
-            },
-            {
-              label: "Rejected",
-              value: rejectedRestaurants,
-            },
+            { label: "Total Restaurants", value: totalRestaurants },
+            { label: "Pending Approvals", value: pendingRestaurants },
+            { label: "Approved", value: approvedRestaurants },
+            { label: "Rejected", value: rejectedRestaurants },
           ].map((item) => (
             <div className="col-6 col-lg-3" key={item.label}>
               <div className="card border-0 shadow-sm h-100">
                 <div className="card-body">
-                  <p className="text-muted small mb-2">
-                    {item.label}
-                  </p>
-
-                  <h3
-                    className="fw-bold mb-0"
-                    style={{ color: "#641bc2" }}
-                  >
+                  <p className="text-muted small mb-2">{item.label}</p>
+                  <h3 className="fw-bold mb-0" style={{ color: "#641bc2" }}>
                     {item.value}
                   </h3>
                 </div>
@@ -1438,7 +1625,6 @@ function ManageRestaurants() {
           <div className="alert alert-danger">
             <strong>Error: </strong>
             {error}
-
             <button
               type="button"
               className="btn-close float-end"
@@ -1452,7 +1638,6 @@ function ManageRestaurants() {
         {success && (
           <div className="alert alert-success">
             {success}
-
             <button
               type="button"
               className="btn-close float-end"
@@ -1467,10 +1652,7 @@ function ManageRestaurants() {
           <div className="card-body">
             <div className="row g-3">
               <div className="col-md-8">
-                <label
-                  htmlFor="restaurantSearch"
-                  className="form-label fw-semibold"
-                >
+                <label htmlFor="restaurantSearch" className="form-label fw-semibold">
                   Search Restaurants
                 </label>
 
@@ -1480,17 +1662,12 @@ function ManageRestaurants() {
                   className="form-control"
                   placeholder="Search restaurant, cuisine, owner, email or phone..."
                   value={search}
-                  onChange={(event) =>
-                    setSearch(event.target.value)
-                  }
+                  onChange={(event) => setSearch(event.target.value)}
                 />
               </div>
 
               <div className="col-md-4">
-                <label
-                  htmlFor="restaurantFilter"
-                  className="form-label fw-semibold"
-                >
+                <label htmlFor="restaurantFilter" className="form-label fw-semibold">
                   Filter by Status
                 </label>
 
@@ -1498,9 +1675,7 @@ function ManageRestaurants() {
                   id="restaurantFilter"
                   className="form-select"
                   value={filter}
-                  onChange={(event) =>
-                    setFilter(event.target.value)
-                  }
+                  onChange={(event) => setFilter(event.target.value)}
                 >
                   <option value="ALL">All Restaurants</option>
                   <option value="PENDING">Pending</option>
@@ -1517,16 +1692,12 @@ function ManageRestaurants() {
         <div className="card border-0 shadow-sm">
           <div className="card-header bg-white py-3">
             <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
-              <h5
-                className="mb-0"
-                style={{ color: "#351078" }}
-              >
+              <h5 className="mb-0" style={{ color: "#351078" }}>
                 Restaurant Applications ({filteredRestaurants.length})
               </h5>
 
               <small className="text-muted">
-                Showing {filteredRestaurants.length} of{" "}
-                {restaurants.length}
+                Showing {filteredRestaurants.length} of {restaurants.length}
               </small>
             </div>
           </div>
@@ -1534,23 +1705,13 @@ function ManageRestaurants() {
           <div className="card-body p-0">
             {loading ? (
               <div className="text-center p-5">
-                <div
-                  className="spinner-border"
-                  style={{ color: "#641bc2" }}
-                />
-
-                <p className="text-muted mt-3 mb-0">
-                  Loading restaurants...
-                </p>
+                <div className="spinner-border" style={{ color: "#641bc2" }} />
+                <p className="text-muted mt-3 mb-0">Loading restaurants...</p>
               </div>
             ) : filteredRestaurants.length === 0 ? (
               <div className="text-center text-muted p-5">
                 <div style={{ fontSize: "42px" }}>🏪</div>
-
-                <h5 className="fw-bold">
-                  No restaurants found
-                </h5>
-
+                <h5 className="fw-bold">No restaurants found</h5>
                 <p className="mb-0">
                   No restaurants match your current search or filter.
                 </p>
@@ -1579,51 +1740,29 @@ function ManageRestaurants() {
                       <tr key={restaurant.id}>
                         <td className="ps-3">
                           <div className="fw-semibold">
-                            {restaurant.restaurantName ||
-                              restaurant.name ||
-                              "—"}
+                            {restaurant.restaurantName || restaurant.name || "—"}
                           </div>
-
-                          <small className="text-muted">
-                            ID: {restaurant.id}
-                          </small>
+                          <small className="text-muted">ID: {restaurant.id}</small>
                         </td>
 
                         <td>
-                          <div>
-                            {restaurant.ownerName || "—"}
-                          </div>
-
+                          <div>{restaurant.ownerName || "—"}</div>
                           <small className="text-muted">
-                            {restaurant.ownerEmail ||
-                              restaurant.email ||
-                              "—"}
+                            {restaurant.ownerEmail || restaurant.email || "—"}
                           </small>
-
                           <br />
-
                           <small className="text-muted">
-                            {restaurant.ownerPhone ||
-                              restaurant.phone ||
-                              "—"}
+                            {restaurant.ownerPhone || restaurant.phone || "—"}
                           </small>
                         </td>
 
-                        <td>
-                          {restaurant.cuisine ||
-                            restaurant.cuisineType ||
-                            "—"}
-                        </td>
-
-                        {/* AUTOMATIC TIER */}
+                        <td>{restaurant.cuisine || restaurant.cuisineType || "—"}</td>
 
                         <td>
                           {restaurant.approvalStatus === "APPROVED" ? (
                             <span
                               className="badge rounded-pill px-3 py-2"
-                              style={getTierStyle(
-                                restaurant.restaurantCategory
-                              )}
+                              style={getTierStyle(restaurant.restaurantCategory)}
                             >
                               {restaurant.restaurantCategory || "NEW"}
                             </span>
@@ -1632,40 +1771,21 @@ function ManageRestaurants() {
                           )}
                         </td>
 
-                        {/* COMMISSION */}
-
                         <td>
-                          <span
-                            className="fw-bold"
-                            style={{ color: "#641bc2" }}
-                          >
+                          <span className="fw-bold" style={{ color: "#641bc2" }}>
                             {getCommission(restaurant)}
                           </span>
                         </td>
 
-                        {/* DAYS SINCE APPROVAL */}
-
-                        <td>
-                          {getDaysSinceApproval(restaurant)}
-                        </td>
-
-                        {/* COMPLETED ORDERS */}
-
-                        <td>
-                          {getCompletedOrders(restaurant)}
-                        </td>
-
-                        {/* PREMIUM PROGRESS */}
+                        <td>{getDaysSinceApproval(restaurant)}</td>
+                        <td>{getCompletedOrders(restaurant)}</td>
 
                         <td style={{ minWidth: "170px" }}>
                           {restaurant.approvalStatus === "APPROVED" ? (
                             <>
                               <div className="d-flex justify-content-between small mb-1">
                                 <span>Premium</span>
-
-                                <strong>
-                                  {getProgress(restaurant).toFixed(1)}%
-                                </strong>
+                                <strong>{getProgress(restaurant).toFixed(1)}%</strong>
                               </div>
 
                               <div
@@ -1686,16 +1806,13 @@ function ManageRestaurants() {
                               </div>
 
                               <small className="text-muted">
-                                {restaurant.ordersRemainingForPremium ?? 200}{" "}
-                                orders remaining
+                                {restaurant.ordersRemainingForPremium ?? 200} orders remaining
                               </small>
                             </>
                           ) : (
                             "—"
                           )}
                         </td>
-
-                        {/* STATUS */}
 
                         <td>
                           <span
@@ -1719,15 +1836,11 @@ function ManageRestaurants() {
                             )}
                         </td>
 
-                        {/* VIEW */}
-
                         <td className="text-center">
                           <button
                             type="button"
                             className="btn btn-sm btn-outline-primary"
-                            onClick={() =>
-                              openViewModal(restaurant)
-                            }
+                            onClick={() => openViewModal(restaurant)}
                             disabled={loadingRestaurantDetails}
                           >
                             {loadingRestaurantDetails &&
@@ -1737,12 +1850,8 @@ function ManageRestaurants() {
                           </button>
                         </td>
 
-                        {/* ACTIONS */}
-
                         <td>
                           <div className="d-flex flex-wrap justify-content-center gap-2 action-buttons">
-                            {/* PENDING: APPROVE AND REJECT ONLY */}
-
                             {restaurant.approvalStatus === "PENDING" && (
                               <>
                                 <button
@@ -1757,25 +1866,19 @@ function ManageRestaurants() {
                                     )
                                   }
                                 >
-                                  {busyId === restaurant.id
-                                    ? "Updating..."
-                                    : "Approve"}
+                                  {busyId === restaurant.id ? "Updating..." : "Approve"}
                                 </button>
 
                                 <button
                                   type="button"
                                   className="btn btn-sm btn-danger"
                                   disabled={busyId === restaurant.id}
-                                  onClick={() =>
-                                    openRejectModal(restaurant)
-                                  }
+                                  onClick={() => openRejectModal(restaurant)}
                                 >
                                   Reject
                                 </button>
                               </>
                             )}
-
-                            {/* APPROVED: ACTIVATE / DEACTIVATE */}
 
                             {restaurant.approvalStatus === "APPROVED" &&
                               restaurant.active && (
@@ -1791,9 +1894,7 @@ function ManageRestaurants() {
                                     )
                                   }
                                 >
-                                  {busyId === restaurant.id
-                                    ? "Updating..."
-                                    : "Deactivate"}
+                                  {busyId === restaurant.id ? "Updating..." : "Deactivate"}
                                 </button>
                               )}
 
@@ -1811,13 +1912,9 @@ function ManageRestaurants() {
                                     )
                                   }
                                 >
-                                  {busyId === restaurant.id
-                                    ? "Updating..."
-                                    : "Activate"}
+                                  {busyId === restaurant.id ? "Updating..." : "Activate"}
                                 </button>
                               )}
-
-                            {/* REJECTED: NO ACTION BUTTONS */}
 
                             {restaurant.approvalStatus === "REJECTED" && (
                               <span className="text-danger small fw-semibold">
@@ -1836,9 +1933,7 @@ function ManageRestaurants() {
         </div>
       </div>
 
-      {/* =========================
-          RESTAURANT DETAILS MODAL
-      ========================= */}
+      {/* RESTAURANT DETAILS MODAL */}
 
       {showViewModal && selectedRestaurant && (
         <div
@@ -1846,10 +1941,7 @@ function ManageRestaurants() {
           tabIndex="-1"
           role="dialog"
           aria-modal="true"
-          style={{
-            backgroundColor: "rgba(0, 0, 0, 0.65)",
-            zIndex: 1055,
-          }}
+          style={{ backgroundColor: "rgba(0, 0, 0, 0.65)", zIndex: 1055 }}
           onClick={closeViewModal}
         >
           <div
@@ -1862,10 +1954,7 @@ function ManageRestaurants() {
                 style={{ background: "#351078" }}
               >
                 <div>
-                  <h4 className="modal-title mb-1">
-                    Restaurant Details
-                  </h4>
-
+                  <h4 className="modal-title mb-1">Restaurant Details</h4>
                   <small>
                     {loadingRestaurantDetails
                       ? "Loading latest restaurant information..."
@@ -1883,11 +1972,7 @@ function ManageRestaurants() {
               <div className="modal-body p-3 p-md-4">
                 {loadingRestaurantDetails ? (
                   <div className="text-center py-5">
-                    <div
-                      className="spinner-border"
-                      style={{ color: "#641bc2" }}
-                    />
-
+                    <div className="spinner-border" style={{ color: "#641bc2" }} />
                     <p className="text-muted mt-3">
                       Loading latest restaurant details...
                     </p>
@@ -1898,10 +1983,7 @@ function ManageRestaurants() {
 
                     <div className="information-card mb-4">
                       <div className="information-card-header">
-                        <h5
-                          className="fw-bold mb-0"
-                          style={{ color: "#351078" }}
-                        >
+                        <h5 className="fw-bold mb-0" style={{ color: "#351078" }}>
                           Basic Information
                         </h5>
                       </div>
@@ -1909,129 +1991,66 @@ function ManageRestaurants() {
                       <div className="information-card-body">
                         <div className="row g-4">
                           <div className="col-md-6">
-                            <div className="field-label">
-                              Restaurant Name
-                            </div>
-
+                            <div className="field-label">Restaurant Name</div>
                             <div className="field-value fs-5">
-                              {getValue(selectedRestaurant, [
-                                "restaurantName",
-                                "name",
-                              ])}
+                              {getValue(selectedRestaurant, ["restaurantName", "name"])}
                             </div>
                           </div>
 
                           <div className="col-md-6">
-                            <div className="field-label">
-                              Email Address
-                            </div>
-
-                            <div className="field-value">
-                              {restaurantEmail}
-                            </div>
-
-                            <small className="text-muted">
-                              Email cannot be changed.
-                            </small>
+                            <div className="field-label">Email Address</div>
+                            <div className="field-value">{restaurantEmail}</div>
+                            <small className="text-muted">Email cannot be changed.</small>
                           </div>
 
                           <div className="col-md-6">
-                            <div className="field-label">
-                              Phone Number
-                            </div>
-
-                            <div className="field-value">
-                              {restaurantPhone}
-                            </div>
+                            <div className="field-label">Phone Number</div>
+                            <div className="field-value">{restaurantPhone}</div>
                           </div>
 
                           <div className="col-12">
-                            <div className="field-label">
-                              Restaurant Address
-                            </div>
-
+                            <div className="field-label">Restaurant Address</div>
                             <div className="address-box">
-                              <div className="address-main">
-                                {completeAddress}
-                              </div>
+                              <div className="address-main">{completeAddress}</div>
                             </div>
                           </div>
 
                           <div className="col-md-4">
                             <div className="field-label">City</div>
-
-                            <div className="field-value">
-                              {restaurantCity || "—"}
-                            </div>
+                            <div className="field-value">{restaurantCity || "—"}</div>
                           </div>
 
                           <div className="col-md-4">
                             <div className="field-label">State</div>
-
-                            <div className="field-value">
-                              {restaurantState || "—"}
-                            </div>
+                            <div className="field-value">{restaurantState || "—"}</div>
                           </div>
 
                           <div className="col-md-4">
                             <div className="field-label">Pincode</div>
-
-                            <div className="field-value">
-                              {restaurantPincode || "—"}
-                            </div>
+                            <div className="field-value">{restaurantPincode || "—"}</div>
                           </div>
 
                           <div className="col-md-6">
-                            <div className="field-label">
-                              Cuisine Type
-                            </div>
-
-                            <div className="field-value">
-                              {cuisine}
-                            </div>
+                            <div className="field-label">Cuisine Type</div>
+                            <div className="field-value">{cuisine}</div>
                           </div>
 
                           <div className="col-12">
-                            <div className="field-label">
-                              Restaurant Description
-                            </div>
-
-                            <div className="field-value">
-                              {description}
-                            </div>
+                            <div className="field-label">Restaurant Description</div>
+                            <div className="field-value">{description}</div>
                           </div>
 
-                          {/* UPDATED RESTAURANT IMAGE */}
-
                           <div className="col-12">
-                            <div className="field-label mb-2">
-                              Restaurant Image
-                            </div>
+                            <div className="field-label mb-2">Restaurant Image</div>
 
                             {resolvedRestaurantImage ? (
                               <div className="restaurant-image-wrapper">
                                 <img
                                   src={resolvedRestaurantImage}
-                                  alt={
-                                    selectedRestaurant.restaurantName ||
-                                    "Restaurant"
-                                  }
+                                  alt={selectedRestaurant.restaurantName || "Restaurant"}
                                   className="restaurant-image"
                                   onError={(event) => {
-                                    console.error(
-                                      "Restaurant image failed to load:",
-                                      resolvedRestaurantImage
-                                    );
-
                                     event.currentTarget.style.display = "none";
-
-                                    const wrapper =
-                                      event.currentTarget.parentElement;
-
-                                    if (wrapper) {
-                                      wrapper.innerHTML =
-                                        '<span style="color:#842029;padding:20px;text-align:center;">Restaurant image could not be loaded. Please check whether the image exists on the backend server.</span>';
-                                    }
                                   }}
                                 />
                               </div>
@@ -2050,10 +2069,7 @@ function ManageRestaurants() {
                     {selectedRestaurant.approvalStatus === "APPROVED" && (
                       <div className="information-card mb-4">
                         <div className="information-card-header">
-                          <h5
-                            className="fw-bold mb-0"
-                            style={{ color: "#351078" }}
-                          >
+                          <h5 className="fw-bold mb-0" style={{ color: "#351078" }}>
                             Automatic Commission Tier
                           </h5>
                         </div>
@@ -2061,55 +2077,38 @@ function ManageRestaurants() {
                         <div className="information-card-body">
                           <div className="row g-4">
                             <div className="col-md-4">
-                              <div className="field-label">
-                                Current Tier
-                              </div>
-
+                              <div className="field-label">Current Tier</div>
                               <span
                                 className="badge rounded-pill px-3 py-2"
-                                style={getTierStyle(
-                                  selectedRestaurant.restaurantCategory
-                                )}
+                                style={getTierStyle(selectedRestaurant.restaurantCategory)}
                               >
                                 {selectedRestaurant.restaurantCategory || "NEW"}
                               </span>
                             </div>
 
                             <div className="col-md-4">
-                              <div className="field-label">
-                                Commission Rate
-                              </div>
-
+                              <div className="field-label">Commission Rate</div>
                               <div className="field-value fs-4">
                                 {getCommission(selectedRestaurant)}
                               </div>
                             </div>
 
                             <div className="col-md-4">
-                              <div className="field-label">
-                                Days Since Approval
-                              </div>
-
+                              <div className="field-label">Days Since Approval</div>
                               <div className="field-value fs-4">
                                 {selectedRestaurant.daysSinceApproval ?? 0} days
                               </div>
                             </div>
 
                             <div className="col-md-6">
-                              <div className="field-label">
-                                Completed Orders
-                              </div>
-
+                              <div className="field-label">Completed Orders</div>
                               <div className="field-value fs-4">
                                 {selectedRestaurant.completedOrders ?? 0}
                               </div>
                             </div>
 
                             <div className="col-md-6">
-                              <div className="field-label">
-                                Approval Date
-                              </div>
-
+                              <div className="field-label">Approval Date</div>
                               <div className="field-value">
                                 {formatDate(selectedRestaurant.approvedAt)}
                               </div>
@@ -2117,19 +2116,13 @@ function ManageRestaurants() {
 
                             <div className="col-12">
                               <div className="d-flex justify-content-between mb-2">
-                                <strong>
-                                  Progress towards PREMIUM
-                                </strong>
-
+                                <strong>Progress towards PREMIUM</strong>
                                 <strong>
                                   {getProgress(selectedRestaurant).toFixed(1)}%
                                 </strong>
                               </div>
 
-                              <div
-                                className="progress"
-                                style={{ height: "12px" }}
-                              >
+                              <div className="progress" style={{ height: "12px" }}>
                                 <div
                                   className="progress-bar"
                                   role="progressbar"
@@ -2153,18 +2146,12 @@ function ManageRestaurants() {
                               <div className="alert alert-info mb-0">
                                 <strong>Automatic tier rules:</strong>
                                 <ul className="mb-0 mt-2">
+                                  <li>NEW: 12% commission during the first 90 days.</li>
+                                  <li>STANDARD: 18% commission after 90 days.</li>
+                                  <li>PREMIUM: 20% commission after 200 completed orders.</li>
                                   <li>
-                                    NEW: 12% commission during the first 90 days.
-                                  </li>
-                                  <li>
-                                    STANDARD: 18% commission after 90 days.
-                                  </li>
-                                  <li>
-                                    PREMIUM: 20% commission after 200 completed orders.
-                                  </li>
-                                  <li>
-                                    PREMIUM takes priority if 200 completed orders
-                                    are reached before 90 days.
+                                    PREMIUM takes priority if 200 completed orders are
+                                    reached before 90 days.
                                   </li>
                                 </ul>
                               </div>
@@ -2174,18 +2161,14 @@ function ManageRestaurants() {
                       </div>
                     )}
 
-                    {/* REJECTION INFORMATION */}
+                    {/* RESTAURANT APPLICATION REJECTION */}
 
                     {selectedRestaurant.approvalStatus === "REJECTED" && (
                       <div className="alert alert-danger mb-4">
-                        <h5 className="fw-bold">
-                          Restaurant Application Rejected
-                        </h5>
-
+                        <h5 className="fw-bold">Restaurant Application Rejected</h5>
                         <div className="fw-semibold mb-2">
-                          Admin Rejection Reason:
+                          Restaurant Application Rejection Reason:
                         </div>
-
                         <p className="mb-0" style={{ whiteSpace: "pre-wrap" }}>
                           {selectedRestaurant.rejectionReason ||
                             "No rejection reason was provided."}
@@ -2193,13 +2176,11 @@ function ManageRestaurants() {
                       </div>
                     )}
 
-                    {/* PENDING INFORMATION */}
-
                     {selectedRestaurant.approvalStatus === "PENDING" && (
                       <div className="alert alert-warning mb-4">
                         <strong>Application Pending:</strong>{" "}
-                        This restaurant has not yet been approved.
-                        Commission tier tracking begins when the application is approved.
+                        This restaurant has not yet been approved. Commission tier
+                        tracking begins when the application is approved.
                       </div>
                     )}
 
@@ -2207,10 +2188,7 @@ function ManageRestaurants() {
 
                     <div className="information-card mb-4">
                       <div className="information-card-header">
-                        <h5
-                          className="fw-bold mb-0"
-                          style={{ color: "#351078" }}
-                        >
+                        <h5 className="fw-bold mb-0" style={{ color: "#351078" }}>
                           Delivery Information
                         </h5>
                       </div>
@@ -2218,40 +2196,23 @@ function ManageRestaurants() {
                       <div className="information-card-body">
                         <div className="row g-4">
                           <div className="col-md-4">
-                            <div className="field-label">
-                              Estimated Delivery Time
-                            </div>
-
+                            <div className="field-label">Estimated Delivery Time</div>
                             <div className="field-value fs-5">
-                              {deliveryTime !== "—"
-                                ? `${deliveryTime} minutes`
-                                : "—"}
+                              {deliveryTime !== "—" ? `${deliveryTime} minutes` : "—"}
                             </div>
                           </div>
 
                           <div className="col-md-4">
-                            <div className="field-label">
-                              Delivery Charge
-                            </div>
-
+                            <div className="field-label">Delivery Charge</div>
                             <div className="field-value fs-5">
-                              {deliveryCharge !== "—"
-                                ? `₹${deliveryCharge}`
-                                : "—"}
+                              {deliveryCharge !== "—" ? `₹${deliveryCharge}` : "—"}
                             </div>
                           </div>
 
                           <div className="col-md-4">
-                            <div className="field-label">
-                              Offer Free Delivery
-                            </div>
-
+                            <div className="field-label">Offer Free Delivery</div>
                             <div className="field-value fs-5">
-                              {freeDelivery === null
-                                ? "—"
-                                : freeDelivery
-                                ? "Yes"
-                                : "No"}
+                              {freeDelivery === null ? "—" : freeDelivery ? "Yes" : "No"}
                             </div>
                           </div>
                         </div>
@@ -2263,10 +2224,7 @@ function ManageRestaurants() {
                     <div className="rating-box mb-4">
                       <div className="row align-items-center">
                         <div className="col-md-6">
-                          <div className="field-label">
-                            Rating (0–5)
-                          </div>
-
+                          <div className="field-label">Rating (0–5)</div>
                           <div className="field-value fs-4">
                             {getRating(selectedRestaurant).toFixed(1)} / 5.0
                           </div>
@@ -2274,7 +2232,6 @@ function ManageRestaurants() {
 
                         <div className="col-md-6 text-md-end">
                           {renderStars(getRating(selectedRestaurant))}
-
                           <div className="fw-semibold text-muted">
                             {getRating(selectedRestaurant).toFixed(1)} / 5.0
                           </div>
@@ -2285,10 +2242,7 @@ function ManageRestaurants() {
                     {/* ACCOUNT STATUS */}
 
                     <div className="status-box mb-4">
-                      <div className="field-label">
-                        Account Status
-                      </div>
-
+                      <div className="field-label">Account Status</div>
                       <div className="d-flex flex-wrap align-items-center gap-3">
                         <span
                           className="badge rounded-pill px-3 py-2"
@@ -2302,16 +2256,12 @@ function ManageRestaurants() {
 
                         <span className="text-muted">
                           Approval Status:{" "}
-                          <strong>
-                            {selectedRestaurant.approvalStatus || "—"}
-                          </strong>
+                          <strong>{selectedRestaurant.approvalStatus || "—"}</strong>
                         </span>
 
                         <span className="text-muted">
                           Active:{" "}
-                          <strong>
-                            {selectedRestaurant.active ? "Yes" : "No"}
-                          </strong>
+                          <strong>{selectedRestaurant.active ? "Yes" : "No"}</strong>
                         </span>
                       </div>
                     </div>
@@ -2320,10 +2270,7 @@ function ManageRestaurants() {
 
                     <div className="information-card mb-4">
                       <div className="information-card-header">
-                        <h5
-                          className="fw-bold mb-0"
-                          style={{ color: "#351078" }}
-                        >
+                        <h5 className="fw-bold mb-0" style={{ color: "#351078" }}>
                           Opening Timings
                         </h5>
                       </div>
@@ -2331,33 +2278,18 @@ function ManageRestaurants() {
                       <div className="information-card-body">
                         <div className="row g-4">
                           <div className="col-md-4">
-                            <div className="field-label">
-                              Opening Time
-                            </div>
-
-                            <div className="field-value fs-5">
-                              {openingTime}
-                            </div>
+                            <div className="field-label">Opening Time</div>
+                            <div className="field-value fs-5">{openingTime}</div>
                           </div>
 
                           <div className="col-md-4">
-                            <div className="field-label">
-                              Closing Time
-                            </div>
-
-                            <div className="field-value fs-5">
-                              {closingTime}
-                            </div>
+                            <div className="field-label">Closing Time</div>
+                            <div className="field-value fs-5">{closingTime}</div>
                           </div>
 
                           <div className="col-md-4">
-                            <div className="field-label">
-                              Opening Hours
-                            </div>
-
-                            <div className="field-value">
-                              {resolvedOpeningHours}
-                            </div>
+                            <div className="field-label">Opening Hours</div>
+                            <div className="field-value">{resolvedOpeningHours}</div>
                           </div>
 
                           <div className="col-12">
@@ -2366,10 +2298,7 @@ function ManageRestaurants() {
                             </div>
 
                             {currentOpenStatus === true ? (
-                              <div
-                                className="opening-status"
-                                style={{ color: "#198754" }}
-                              >
+                              <div className="opening-status" style={{ color: "#198754" }}>
                                 <span
                                   className="opening-dot"
                                   style={{ background: "#198754" }}
@@ -2377,10 +2306,7 @@ function ManageRestaurants() {
                                 Restaurant is OPEN
                               </div>
                             ) : currentOpenStatus === false ? (
-                              <div
-                                className="opening-status"
-                                style={{ color: "#dc3545" }}
-                              >
+                              <div className="opening-status" style={{ color: "#dc3545" }}>
                                 <span
                                   className="opening-dot"
                                   style={{ background: "#dc3545" }}
@@ -2389,8 +2315,7 @@ function ManageRestaurants() {
                               </div>
                             ) : (
                               <div className="text-muted">
-                                Current open/closed status is not available
-                                from the backend.
+                                Current open/closed status is not available from the backend.
                               </div>
                             )}
                           </div>
@@ -2402,10 +2327,7 @@ function ManageRestaurants() {
 
                     <div className="information-card mb-4">
                       <div className="information-card-header">
-                        <h5
-                          className="fw-bold mb-0"
-                          style={{ color: "#351078" }}
-                        >
+                        <h5 className="fw-bold mb-0" style={{ color: "#351078" }}>
                           Owner Information
                         </h5>
                       </div>
@@ -2413,40 +2335,28 @@ function ManageRestaurants() {
                       <div className="information-card-body">
                         <div className="row g-4">
                           <div className="col-md-6">
-                            <div className="field-label">
-                              Owner Name
-                            </div>
-
+                            <div className="field-label">Owner Name</div>
                             <div className="field-value">
                               {getValue(selectedRestaurant, ["ownerName"])}
                             </div>
                           </div>
 
                           <div className="col-md-6">
-                            <div className="field-label">
-                              Owner Email
-                            </div>
-
+                            <div className="field-label">Owner Email</div>
                             <div className="field-value">
                               {getValue(selectedRestaurant, ["ownerEmail"])}
                             </div>
                           </div>
 
                           <div className="col-md-6">
-                            <div className="field-label">
-                              Owner Phone
-                            </div>
-
+                            <div className="field-label">Owner Phone</div>
                             <div className="field-value">
                               {getValue(selectedRestaurant, ["ownerPhone"])}
                             </div>
                           </div>
 
                           <div className="col-12">
-                            <div className="field-label">
-                              Owner Address
-                            </div>
-
+                            <div className="field-label">Owner Address</div>
                             <div className="address-box">
                               <div className="address-main">
                                 {ownerAddress || completeAddress}
@@ -2455,20 +2365,14 @@ function ManageRestaurants() {
                           </div>
 
                           <div className="col-md-6">
-                            <div className="field-label">
-                              Restaurant ID
-                            </div>
-
+                            <div className="field-label">Restaurant ID</div>
                             <div className="field-value">
                               {selectedRestaurant.id ?? "—"}
                             </div>
                           </div>
 
                           <div className="col-md-6">
-                            <div className="field-label">
-                              Registered At
-                            </div>
-
+                            <div className="field-label">Registered At</div>
                             <div className="field-value">
                               {formatDate(selectedRestaurant.registeredAt)}
                             </div>
@@ -2477,22 +2381,17 @@ function ManageRestaurants() {
                       </div>
                     </div>
 
-                    {/* FSSAI INFORMATION */}
+                    {/* FSSAI INFORMATION AND ACTIONS */}
 
                     <div className="information-card mb-4">
                       <div className="information-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-                        <h5
-                          className="fw-bold mb-0"
-                          style={{ color: "#351078" }}
-                        >
+                        <h5 className="fw-bold mb-0" style={{ color: "#351078" }}>
                           FSSAI Licence Information
                         </h5>
 
                         <span
                           className="badge rounded-pill px-3 py-2"
-                          style={getFssaiStatusStyle(
-                            fssaiVerificationStatus
-                          )}
+                          style={getFssaiStatusStyle(fssaiVerificationStatus)}
                         >
                           {String(fssaiVerificationStatus).toUpperCase()}
                         </span>
@@ -2501,49 +2400,31 @@ function ManageRestaurants() {
                       <div className="information-card-body">
                         <div className="row g-4">
                           <div className="col-md-6">
-                            <div className="field-label">
-                              FSSAI Licence Number
-                            </div>
-
+                            <div className="field-label">FSSAI Licence Number</div>
                             <div className="field-value fs-5">
                               {fssaiLicenseNumber}
                             </div>
                           </div>
 
                           <div className="col-md-6">
-                            <div className="field-label">
-                              Verification Status
-                            </div>
-
+                            <div className="field-label">Verification Status</div>
                             <div className="field-value">
                               {fssaiVerificationStatus}
                             </div>
                           </div>
 
                           <div className="col-md-6">
-                            <div className="field-label">
-                              Valid From
-                            </div>
-
-                            <div className="field-value">
-                              {fssaiValidFrom}
-                            </div>
+                            <div className="field-label">Valid From</div>
+                            <div className="field-value">{fssaiValidFrom}</div>
                           </div>
 
                           <div className="col-md-6">
-                            <div className="field-label">
-                              Valid Until
-                            </div>
-
-                            <div className="field-value">
-                              {fssaiValidUntil}
-                            </div>
+                            <div className="field-label">Valid Until</div>
+                            <div className="field-value">{fssaiValidUntil}</div>
                           </div>
 
                           <div className="col-12">
-                            <div className="field-label">
-                              FSSAI Document
-                            </div>
+                            <div className="field-label">FSSAI Document</div>
 
                             {hasFssaiDocument ? (
                               <span
@@ -2568,14 +2449,116 @@ function ManageRestaurants() {
                             )}
                           </div>
 
-                          <div className="col-12">
-                            <div className="alert alert-info mb-0">
-                              <strong>Note:</strong> FSSAI document status is
-                              displayed here. The backend provides a separate
-                              document endpoint for viewing or downloading the
-                              uploaded document.
+                          {hasFssaiDocument && (
+                            <div className="col-12">
+                              <div className="d-flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  className="btn btn-outline-primary"
+                                  disabled={loadingFssaiDocument}
+                                  onClick={() =>
+                                    loadFssaiDocument(selectedRestaurant, false)
+                                  }
+                                >
+                                  {loadingFssaiDocument
+                                    ? "Loading Document..."
+                                    : "View Document"}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="btn btn-outline-success"
+                                  disabled={loadingFssaiDocument}
+                                  onClick={() =>
+                                    loadFssaiDocument(selectedRestaurant, true)
+                                  }
+                                >
+                                  Download Document
+                                </button>
+                              </div>
+
+                              {fssaiDocumentError && (
+                                <div className="alert alert-danger mt-3 mb-0">
+                                  {fssaiDocumentError}
+                                </div>
+                              )}
                             </div>
-                          </div>
+                          )}
+
+                          {fssaiVerificationReason && (
+                            <div className="col-12">
+                              <div className="alert alert-danger mb-0">
+                                <strong>FSSAI Rejection Reason:</strong>
+                                <p
+                                  className="mb-0 mt-2"
+                                  style={{ whiteSpace: "pre-wrap" }}
+                                >
+                                  {fssaiVerificationReason}
+                                </p>
+                              </div>
+                            </div>
+                          )}
+
+                          {hasFssaiDocument && isFssaiPending && (
+                            <div className="col-12">
+                              <div className="alert alert-warning">
+                                <strong>FSSAI Verification Pending</strong>
+                                <p className="mb-0 mt-1">
+                                  Review the uploaded document before verifying or
+                                  rejecting it.
+                                </p>
+                              </div>
+
+                              <div className="d-flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  className="btn btn-success"
+                                  disabled={busyId === selectedRestaurant.id}
+                                  onClick={verifyFssai}
+                                >
+                                  {busyId === selectedRestaurant.id
+                                    ? "Processing..."
+                                    : "Verify FSSAI"}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="btn btn-danger"
+                                  disabled={busyId === selectedRestaurant.id}
+                                  onClick={openFssaiRejectModal}
+                                >
+                                  Reject FSSAI
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {String(fssaiVerificationStatus).toUpperCase() ===
+                            "VERIFIED" && (
+                            <div className="col-12">
+                              <div className="alert alert-success mb-0">
+                                <strong>FSSAI document verified.</strong>
+                                <p className="mb-0 mt-1">
+                                  This confirms the FSSAI document verification only.
+                                  It does not automatically approve the restaurant
+                                  application.
+                                </p>
+                              </div>
+                            </div>
+                          )}
+
+                          {String(fssaiVerificationStatus).toUpperCase() ===
+                            "REJECTED" && (
+                            <div className="col-12">
+                              <div className="alert alert-danger mb-0">
+                                <strong>FSSAI document rejected.</strong>
+                                <p className="mb-0 mt-1">
+                                  The FSSAI verification status is separate from the
+                                  restaurant application approval status.
+                                </p>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -2591,34 +2574,27 @@ function ManageRestaurants() {
                             borderBottom: "1px solid #e9ddff",
                           }}
                         >
-                          <h5
-                            className="fw-bold mb-1"
-                            style={{ color: "#351078" }}
-                          >
+                          <h5 className="fw-bold mb-1" style={{ color: "#351078" }}>
                             Additional Restaurant Information
                           </h5>
-
                           <small className="text-muted">
                             Additional fields returned by the backend.
                           </small>
                         </div>
 
-                        {additionalFields.map(
-                          ([fieldName, fieldValue], index) => (
-                            <div
-                              className="complete-details-row"
-                              key={`${fieldName}-${index}`}
-                            >
-                              <div className="complete-details-key">
-                                {formatFieldName(fieldName)}
-                              </div>
-
-                              <div className="complete-details-value">
-                                {formatFieldValue(fieldValue)}
-                              </div>
+                        {additionalFields.map(([fieldName, fieldValue], index) => (
+                          <div
+                            className="complete-details-row"
+                            key={`${fieldName}-${index}`}
+                          >
+                            <div className="complete-details-key">
+                              {formatFieldName(fieldName)}
                             </div>
-                          )
-                        )}
+                            <div className="complete-details-value">
+                              {formatFieldValue(fieldValue)}
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </>
@@ -2639,9 +2615,182 @@ function ManageRestaurants() {
         </div>
       )}
 
-      {/* =========================
-          REJECTION REASON MODAL
-      ========================= */}
+      {/* FSSAI DOCUMENT PREVIEW MODAL */}
+
+      {fssaiDocumentUrl && (
+        <div
+          className="modal d-block"
+          tabIndex="-1"
+          role="dialog"
+          aria-modal="true"
+          style={{
+            backgroundColor: "rgba(0, 0, 0, 0.8)",
+            zIndex: 1070,
+          }}
+          onClick={closeFssaiDocumentPreview}
+        >
+          <div
+            className="modal-dialog modal-xl modal-dialog-centered"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-content">
+              <div
+                className="modal-header text-white"
+                style={{ background: "#351078" }}
+              >
+                <div>
+                  <h5 className="modal-title fw-bold mb-1">
+                    FSSAI Document Preview
+                  </h5>
+                  <small>{fssaiDocumentName}</small>
+                </div>
+
+                <button
+                  type="button"
+                  className="btn-close btn-close-white"
+                  onClick={closeFssaiDocumentPreview}
+                />
+              </div>
+
+              <div className="modal-body p-2 p-md-3">
+                {fssaiDocumentType === "pdf" ? (
+                  <iframe
+                    title="FSSAI PDF Document"
+                    src={fssaiDocumentUrl}
+                    className="fssai-preview"
+                  />
+                ) : (
+                  <div className="text-center">
+                    <img
+                      src={fssaiDocumentUrl}
+                      alt="FSSAI uploaded document"
+                      className="fssai-preview-image"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={closeFssaiDocumentPreview}
+                >
+                  Close Preview
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* FSSAI REJECTION REASON MODAL */}
+
+      {showFssaiRejectModal && selectedRestaurant && (
+        <div
+          className="modal d-block"
+          tabIndex="-1"
+          role="dialog"
+          aria-modal="true"
+          style={{
+            backgroundColor: "rgba(0, 0, 0, 0.7)",
+            zIndex: 1080,
+          }}
+          onClick={closeFssaiRejectModal}
+        >
+          <div
+            className="modal-dialog modal-dialog-centered"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-content">
+              <div
+                className="modal-header text-white"
+                style={{ background: "#351078" }}
+              >
+                <h5 className="modal-title fw-bold">
+                  Reject FSSAI Document
+                </h5>
+
+                <button
+                  type="button"
+                  className="btn-close btn-close-white"
+                  onClick={closeFssaiRejectModal}
+                  disabled={busyId !== null}
+                />
+              </div>
+
+              <div className="modal-body">
+                <p className="mb-2">
+                  You are rejecting the FSSAI document for:
+                </p>
+
+                <h6 className="fw-bold mb-3" style={{ color: "#351078" }}>
+                  {selectedRestaurant.restaurantName ||
+                    selectedRestaurant.name ||
+                    "Restaurant"}
+                </h6>
+
+                <label
+                  htmlFor="fssaiRejectReason"
+                  className="form-label fw-semibold"
+                >
+                  FSSAI Rejection Reason <span className="text-danger">*</span>
+                </label>
+
+                <textarea
+                  id="fssaiRejectReason"
+                  className="form-control"
+                  rows="5"
+                  maxLength={1000}
+                  placeholder="Explain why the FSSAI document is being rejected..."
+                  value={fssaiRejectReason}
+                  onChange={(event) => setFssaiRejectReason(event.target.value)}
+                  disabled={busyId !== null}
+                />
+
+                <div className="d-flex justify-content-between mt-2">
+                  <small className="text-muted">Minimum 5 characters.</small>
+                  <small className="text-muted">
+                    {fssaiRejectReason.length}/1000
+                  </small>
+                </div>
+
+                <div className="alert alert-warning mt-3 mb-0">
+                  This reason is saved separately from the restaurant application
+                  rejection reason. Rejecting FSSAI will not reject the restaurant
+                  application.
+                </div>
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={closeFssaiRejectModal}
+                  disabled={busyId !== null}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={confirmFssaiRejection}
+                  disabled={
+                    busyId !== null || fssaiRejectReason.trim().length < 5
+                  }
+                >
+                  {busyId === selectedRestaurant.id
+                    ? "Rejecting..."
+                    : "Confirm FSSAI Rejection"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RESTAURANT APPLICATION REJECTION MODAL */}
 
       {showRejectModal && rejectingRestaurant && (
         <div
@@ -2681,10 +2830,7 @@ function ManageRestaurants() {
                   You are rejecting the application for:
                 </p>
 
-                <h6
-                  className="fw-bold mb-3"
-                  style={{ color: "#351078" }}
-                >
+                <h6 className="fw-bold mb-3" style={{ color: "#351078" }}>
                   {rejectingRestaurant.restaurantName ||
                     rejectingRestaurant.name ||
                     "Restaurant"}
@@ -2694,8 +2840,7 @@ function ManageRestaurants() {
                   htmlFor="rejectionReason"
                   className="form-label fw-semibold"
                 >
-                  Rejection Reason{" "}
-                  <span className="text-danger">*</span>
+                  Rejection Reason <span className="text-danger">*</span>
                 </label>
 
                 <textarea
@@ -2705,25 +2850,20 @@ function ManageRestaurants() {
                   maxLength={1000}
                   placeholder="Explain why this restaurant application is being rejected..."
                   value={rejectionReason}
-                  onChange={(event) =>
-                    setRejectionReason(event.target.value)
-                  }
+                  onChange={(event) => setRejectionReason(event.target.value)}
                   disabled={busyId !== null}
                 />
 
                 <div className="d-flex justify-content-between mt-2">
-                  <small className="text-muted">
-                    Minimum 5 characters.
-                  </small>
-
+                  <small className="text-muted">Minimum 5 characters.</small>
                   <small className="text-muted">
                     {rejectionReason.length}/1000
                   </small>
                 </div>
 
                 <div className="alert alert-warning mt-3 mb-0">
-                  The rejection reason will be saved and shown to the
-                  restaurant owner.
+                  The rejection reason will be saved and shown to the restaurant
+                  owner.
                 </div>
               </div>
 
@@ -2742,8 +2882,7 @@ function ManageRestaurants() {
                   className="btn btn-danger"
                   onClick={confirmRejection}
                   disabled={
-                    busyId !== null ||
-                    rejectionReason.trim().length < 5
+                    busyId !== null || rejectionReason.trim().length < 5
                   }
                 >
                   {busyId === rejectingRestaurant.id

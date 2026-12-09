@@ -38,28 +38,25 @@ public record AdminRestaurantResponse(
         String openingHours,
         boolean open,
 
+        // FSSAI DETAILS
         String fssaiLicenseNumber,
         String fssaiValidFrom,
         String fssaiValidUntil,
         String fssaiVerificationStatus,
         boolean fssaiDocumentUploaded,
         String fssaiDocumentFilename,
+        String fssaiVerificationReason,
 
+        // RESTAURANT APPLICATION REJECTION REASON
         String rejectionReason,
 
-        // ==========================================
         // FOOD XPRESS COMMISSION DETAILS
-        // ==========================================
-
         String restaurantCategory,
         BigDecimal commissionRate,
         LocalDateTime registeredAt,
         LocalDateTime categoryUpdatedAt,
 
-        // ==========================================
         // AUTOMATIC COMMISSION TRACKING
-        // ==========================================
-
         LocalDateTime approvedAt,
         long daysSinceApproval,
         long completedOrders,

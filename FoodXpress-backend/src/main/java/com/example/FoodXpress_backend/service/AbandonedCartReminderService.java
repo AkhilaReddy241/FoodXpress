@@ -1,3 +1,4 @@
+
 package com.example.FoodXpress_backend.service;
 
 import com.example.FoodXpress_backend.entity.CartItem;
@@ -10,6 +11,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 public class AbandonedCartReminderService {
@@ -20,7 +23,7 @@ public class AbandonedCartReminderService {
     @Value("${foodxpress.cart.reminder.minutes:10}")
     private long reminderMinutes;
 
-    @Value("${foodxpress.frontend.url:http://localhost:5173}")
+    @Value("${foodxpress.frontend.url}")
     private String frontendUrl;
 
     public AbandonedCartReminderService(
@@ -33,19 +36,13 @@ public class AbandonedCartReminderService {
 
     /**
      * Checks for abandoned carts every 1 minute.
-     *
-     * A cart is considered abandoned when:
-     * - it still exists
-     * - reminderSent is false
-     * - its latest activity is older than the configured reminder time
      */
     @Scheduled(fixedRate = 60000)
     @Transactional
     public void checkAbandonedCarts() {
 
         LocalDateTime cutoff =
-                LocalDateTime.now()
-                        .minusMinutes(reminderMinutes);
+                LocalDateTime.now().minusMinutes(reminderMinutes);
 
         List<CartItem> oldCartItems =
                 cartItemRepository
@@ -55,18 +52,12 @@ public class AbandonedCartReminderService {
             return;
         }
 
-        /*
-         * A customer can have multiple food items in the cart.
-         * We only want ONE reminder email per customer,
-         * not one email for every food item.
-         */
-        java.util.Map<Long, List<CartItem>> cartsByCustomer =
+        // Send only one reminder per customer.
+        Map<Long, List<CartItem>> cartsByCustomer =
                 oldCartItems.stream()
-                        .collect(
-                                java.util.stream.Collectors.groupingBy(
-                                        item -> item.getCustomer().getId()
-                                )
-                        );
+                        .collect(Collectors.groupingBy(
+                                item -> item.getCustomer().getId()
+                        ));
 
         for (List<CartItem> customerCart : cartsByCustomer.values()) {
 
@@ -86,14 +77,13 @@ public class AbandonedCartReminderService {
             String customerName =
                     firstItem.getCustomer().getName();
 
-            if (customerEmail == null
-                    || customerEmail.isBlank()) {
-
+            if (customerEmail == null || customerEmail.isBlank()) {
                 continue;
             }
 
             String cartUrl =
-                    frontendUrl + "/customer/cart";
+                    frontendUrl.replaceAll("/+$", "")
+                            + "/customer/cart";
 
             try {
 
@@ -103,10 +93,7 @@ public class AbandonedCartReminderService {
                         cartUrl
                 );
 
-                /*
-                 * Mark every item in this customer's cart
-                 * as reminded.
-                 */
+                // Mark all items as reminded after successful sending.
                 for (CartItem cartItem : customerCart) {
                     cartItem.setReminderSent(true);
                 }
@@ -120,12 +107,6 @@ public class AbandonedCartReminderService {
 
             } catch (Exception e) {
 
-                /*
-                 * Do not mark the cart as reminded if
-                 * email sending failed.
-                 *
-                 * The scheduler can try again later.
-                 */
                 System.err.println(
                         "Failed to send abandoned cart reminder to "
                                 + customerEmail

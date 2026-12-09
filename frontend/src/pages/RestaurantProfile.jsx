@@ -50,8 +50,13 @@ function RestaurantProfile() {
   const [savedProfile, setSavedProfile] = useState({ ...emptyProfile });
 
   const [fssai, setFssai] = useState({ ...emptyFssai });
+  const [savedFssai, setSavedFssai] = useState({ ...emptyFssai });
+  const [isEditingFssai, setIsEditingFssai] = useState(false);
   const [fssaiFile, setFssaiFile] = useState(null);
+  const [fssaiPreviewUrl, setFssaiPreviewUrl] = useState("");
+  const [fssaiPreviewType, setFssaiPreviewType] = useState("");
   const [savingFssai, setSavingFssai] = useState(false);
+  const [loadingFssaiDocument, setLoadingFssaiDocument] = useState(false);
   const [fssaiMessage, setFssaiMessage] = useState("");
   const [fssaiError, setFssaiError] = useState("");
 
@@ -189,7 +194,10 @@ function RestaurantProfile() {
 
         setProfile(loadedProfile);
         setSavedProfile(loadedProfile);
+
         setFssai(loadedFssai);
+        setSavedFssai(loadedFssai);
+        setIsEditingFssai(false);
 
         localStorage.setItem(
           "restaurantOwnerName",
@@ -223,6 +231,14 @@ function RestaurantProfile() {
       }
     };
   }, [restaurantImagePreview]);
+
+  useEffect(() => {
+    return () => {
+      if (fssaiPreviewUrl) {
+        URL.revokeObjectURL(fssaiPreviewUrl);
+      }
+    };
+  }, [fssaiPreviewUrl]);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -650,11 +666,37 @@ function RestaurantProfile() {
     setFssaiError("");
   };
 
+  const handleEditFssai = () => {
+    setSavedFssai({ ...fssai });
+    setIsEditingFssai(true);
+    setFssaiFile(null);
+    setFssaiError("");
+    setFssaiMessage("");
+
+    const fileInput = document.getElementById("fssaiDocument");
+    if (fileInput) fileInput.value = "";
+  };
+
+  const handleCancelFssai = () => {
+    setFssai({ ...savedFssai });
+    setFssaiFile(null);
+    setIsEditingFssai(false);
+    setFssaiError("");
+    setFssaiMessage("FSSAI changes cancelled.");
+    setFssaiPreviewUrl("");
+    setFssaiPreviewType("");
+
+    const fileInput = document.getElementById("fssaiDocument");
+    if (fileInput) fileInput.value = "";
+  };
+
   const handleFssaiFileChange = (event) => {
     const file = event.target.files?.[0];
 
     setFssaiMessage("");
     setFssaiError("");
+    setFssaiPreviewUrl("");
+    setFssaiPreviewType("");
 
     if (!file) {
       setFssaiFile(null);
@@ -684,6 +726,66 @@ function RestaurantProfile() {
     }
 
     setFssaiFile(file);
+    setFssaiPreviewUrl(URL.createObjectURL(file));
+    setFssaiPreviewType(file.type);
+  };
+
+  const handleViewUploadedFssai = async () => {
+    const token = localStorage.getItem("restaurantOwnerToken");
+
+    if (!token) {
+      navigate("/restaurant/login", { replace: true });
+      return;
+    }
+
+    setFssaiError("");
+    setFssaiMessage("");
+    setLoadingFssaiDocument(true);
+
+    try {
+      const response = await fetch(
+        `${API_URL}/profile/fssai/document`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/pdf,image/jpeg,image/png",
+          },
+        }
+      );
+
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(
+          data.message || "Unable to view uploaded FSSAI document."
+        );
+      }
+
+      const blob = await response.blob();
+
+      if (
+        ![
+          "application/pdf",
+          "image/jpeg",
+          "image/png",
+        ].includes(blob.type)
+      ) {
+        throw new Error("The uploaded document has an unsupported format.");
+      }
+
+      setFssaiPreviewUrl(URL.createObjectURL(blob));
+      setFssaiPreviewType(blob.type);
+    } catch (err) {
+      setFssaiError(
+        err.message || "Unable to view uploaded FSSAI document."
+      );
+    } finally {
+      setLoadingFssaiDocument(false);
+    }
   };
 
   const handleSaveFssai = async (event) => {
@@ -762,7 +864,7 @@ function RestaurantProfile() {
         );
       }
 
-      setFssai({
+      const updatedFssai = {
         fssaiLicenseNumber:
           data.fssaiLicenseNumber ?? licenseNumber,
         fssaiValidFrom:
@@ -772,10 +874,17 @@ function RestaurantProfile() {
         fssaiVerificationStatus:
           data.fssaiVerificationStatus ?? "PENDING",
         fssaiDocumentUploaded:
-          data.fssaiDocumentUploaded ?? true,
-      });
+          data.fssaiDocumentUploaded ?? (
+            fssai.fssaiDocumentUploaded || Boolean(fssaiFile)
+          ),
+      };
 
+      setFssai(updatedFssai);
+      setSavedFssai(updatedFssai);
+      setIsEditingFssai(false);
       setFssaiFile(null);
+      setFssaiPreviewUrl("");
+      setFssaiPreviewType("");
 
       const fileInput = document.getElementById("fssaiDocument");
       if (fileInput) fileInput.value = "";
@@ -1736,7 +1845,7 @@ function RestaurantProfile() {
               FSSAI Licence Details
             </h5>
             <small>
-              Add or update your restaurant's food licence information.
+              View and manage your restaurant's food licence information.
             </small>
           </div>
 
@@ -1755,6 +1864,7 @@ function RestaurantProfile() {
 
             <form onSubmit={handleSaveFssai}>
               <div className="row g-4">
+
                 <div className="col-12">
                   <label
                     htmlFor="fssaiLicenseNumber"
@@ -1788,7 +1898,11 @@ function RestaurantProfile() {
                     }}
                     placeholder="Enter 14-digit FSSAI number"
                     required
-                    style={inputStyle}
+                    disabled={!isEditingFssai || savingFssai}
+                    style={{
+                      ...inputStyle,
+                      backgroundColor: !isEditingFssai ? "#f3f0f8" : "#fff",
+                    }}
                   />
 
                   <small className="text-muted">
@@ -1804,6 +1918,7 @@ function RestaurantProfile() {
                   >
                     Valid From *
                   </label>
+
                   <input
                     id="fssaiValidFrom"
                     name="fssaiValidFrom"
@@ -1812,7 +1927,11 @@ function RestaurantProfile() {
                     value={fssai.fssaiValidFrom}
                     onChange={handleFssaiChange}
                     required
-                    style={inputStyle}
+                    disabled={!isEditingFssai || savingFssai}
+                    style={{
+                      ...inputStyle,
+                      backgroundColor: !isEditingFssai ? "#f3f0f8" : "#fff",
+                    }}
                   />
                 </div>
 
@@ -1824,6 +1943,7 @@ function RestaurantProfile() {
                   >
                     Valid Until *
                   </label>
+
                   <input
                     id="fssaiValidUntil"
                     name="fssaiValidUntil"
@@ -1833,48 +1953,180 @@ function RestaurantProfile() {
                     onChange={handleFssaiChange}
                     min={fssai.fssaiValidFrom || undefined}
                     required
-                    style={inputStyle}
+                    disabled={!isEditingFssai || savingFssai}
+                    style={{
+                      ...inputStyle,
+                      backgroundColor: !isEditingFssai ? "#f3f0f8" : "#fff",
+                    }}
                   />
                 </div>
+
+                {/* VERIFICATION STATUS */}
 
                 <div className="col-12">
-                  <label
-                    htmlFor="fssaiDocument"
-                    className="form-label fw-semibold"
-                    style={labelStyle}
+                  <div
+                    className="p-3 rounded-3"
+                    style={{
+                      background: "#f8f4ff",
+                      border: "1px solid #e4d7fa",
+                    }}
                   >
-                    Upload FSSAI Certificate *
-                  </label>
-
-                  <input
-                    id="fssaiDocument"
-                    name="fssaiDocument"
-                    type="file"
-                    className="form-control"
-                    accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                    onChange={handleFssaiFileChange}
-                    style={inputStyle}
-                  />
-
-                  <small className="text-muted d-block mt-2">
-                    Allowed formats: PDF, JPG, JPEG and PNG. Maximum size: 10 MB.
-                    {fssai.fssaiDocumentUploaded
-                      ? " A document is already uploaded. Select a new file only if you want to replace it."
-                      : " Please select your FSSAI certificate."}
-                  </small>
-
-                  {fssaiFile && (
-                    <div className="mt-2 small text-success">
-                      Selected file: {fssaiFile.name}
+                    <div className="fw-semibold mb-2" style={{ color: DARK }}>
+                      Verification Status
                     </div>
-                  )}
 
-                  {fssai.fssaiDocumentUploaded && !fssaiFile && (
-                    <div className="mt-3 alert alert-success">
-                      ✓ FSSAI document already uploaded.
-                    </div>
-                  )}
+                    <span
+                      className="badge rounded-pill px-3 py-2"
+                      style={statusStyle}
+                    >
+                      {status}
+                    </span>
+                  </div>
                 </div>
+
+                {/* EXISTING DOCUMENT */}
+
+                <div className="col-12">
+                  <div
+                    className="p-3 rounded-3"
+                    style={{
+                      background: "#f8f4ff",
+                      border: "1px solid #e4d7fa",
+                    }}
+                  >
+                    <div className="fw-semibold mb-2" style={{ color: DARK }}>
+                      FSSAI Certificate
+                    </div>
+
+                    {fssai.fssaiDocumentUploaded ? (
+                      <>
+                        <div className="alert alert-success mb-3">
+                          ✓ FSSAI document already uploaded.
+                        </div>
+
+                        {!isEditingFssai && (
+                          <button
+                            type="button"
+                            className="btn text-white"
+                            onClick={handleViewUploadedFssai}
+                            disabled={loadingFssaiDocument}
+                            style={{
+                              backgroundColor: PURPLE,
+                              borderRadius: "9px",
+                              fontWeight: "600",
+                              padding: "10px 18px",
+                            }}
+                          >
+                            {loadingFssaiDocument
+                              ? "Loading Document..."
+                              : "View Uploaded Document"}
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <div className="alert alert-warning mb-0">
+                        No FSSAI document has been uploaded yet.
+                      </div>
+                    )}
+
+                    {isEditingFssai && (
+                      <div className="mt-3">
+                        <label
+                          htmlFor="fssaiDocument"
+                          className="form-label fw-semibold"
+                          style={labelStyle}
+                        >
+                          {fssai.fssaiDocumentUploaded
+                            ? "Replace FSSAI Certificate (Optional)"
+                            : "Upload FSSAI Certificate *"}
+                        </label>
+
+                        <input
+                          id="fssaiDocument"
+                          name="fssaiDocument"
+                          type="file"
+                          className="form-control"
+                          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                          onChange={handleFssaiFileChange}
+                          disabled={savingFssai}
+                          style={inputStyle}
+                        />
+
+                        <small className="text-muted d-block mt-2">
+                          Allowed formats: PDF, JPG, JPEG and PNG. Maximum size: 10 MB.
+                          {fssai.fssaiDocumentUploaded
+                            ? " Leave this empty to keep your existing certificate."
+                            : " Please select your FSSAI certificate."}
+                        </small>
+
+                        {fssaiFile && (
+                          <div className="mt-2 small text-success">
+                            Selected file: {fssaiFile.name}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* DOCUMENT PREVIEW */}
+
+                {fssaiPreviewUrl && (
+                  <div className="col-12">
+                    <div
+                      className="p-3 rounded-3"
+                      style={{
+                        background: "#fff",
+                        border: "1px solid #d9c7ff",
+                      }}
+                    >
+                      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <h6 className="fw-bold mb-0" style={{ color: DARK }}>
+                          FSSAI Document Preview
+                        </h6>
+
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-secondary"
+                          onClick={() => {
+                            setFssaiPreviewUrl("");
+                            setFssaiPreviewType("");
+                          }}
+                        >
+                          Close Preview
+                        </button>
+                      </div>
+
+                      {fssaiPreviewType === "application/pdf" ? (
+                        <iframe
+                          src={fssaiPreviewUrl}
+                          title="FSSAI Certificate PDF Preview"
+                          style={{
+                            width: "100%",
+                            height: "600px",
+                            border: "1px solid #ddd",
+                            borderRadius: "10px",
+                          }}
+                        />
+                      ) : (
+                        <img
+                          src={fssaiPreviewUrl}
+                          alt="FSSAI Certificate Preview"
+                          style={{
+                            display: "block",
+                            maxWidth: "100%",
+                            maxHeight: "600px",
+                            objectFit: "contain",
+                            margin: "0 auto",
+                            borderRadius: "10px",
+                          }}
+                        />
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* INFORMATION */}
 
                 <div className="col-12">
                   <div
@@ -1887,6 +2139,7 @@ function RestaurantProfile() {
                     <div className="fw-semibold mb-1" style={{ color: DARK }}>
                       Important
                     </div>
+
                     <small className="text-secondary">
                       After you save your FSSAI details, the verification
                       status will be set to PENDING. Your administrator can
@@ -1895,23 +2148,61 @@ function RestaurantProfile() {
                   </div>
                 </div>
 
+                {/* EDIT / SAVE / CANCEL BUTTONS */}
+
                 <div className="col-12">
-                  <button
-                    type="submit"
-                    className="btn text-white px-4"
-                    disabled={savingFssai}
-                    style={{
-                      backgroundColor: PURPLE,
-                      border: `1px solid ${PURPLE}`,
-                      borderRadius: "9px",
-                      padding: "11px 20px",
-                      fontWeight: "600",
-                    }}
-                  >
-                    {savingFssai
-                      ? "Saving FSSAI Details..."
-                      : "Save FSSAI Details"}
-                  </button>
+                  {!isEditingFssai ? (
+                    <button
+                      type="button"
+                      className="btn text-white px-4"
+                      onClick={handleEditFssai}
+                      style={{
+                        backgroundColor: PURPLE,
+                        border: `1px solid ${PURPLE}`,
+                        borderRadius: "9px",
+                        padding: "11px 20px",
+                        fontWeight: "600",
+                      }}
+                    >
+                      ✎ Edit FSSAI Details
+                    </button>
+                  ) : (
+                    <div className="d-flex flex-wrap gap-2">
+                      <button
+                        type="submit"
+                        className="btn text-white px-4"
+                        disabled={savingFssai}
+                        style={{
+                          backgroundColor: PURPLE,
+                          border: `1px solid ${PURPLE}`,
+                          borderRadius: "9px",
+                          padding: "11px 20px",
+                          fontWeight: "600",
+                        }}
+                      >
+                        {savingFssai
+                          ? "Saving FSSAI Details..."
+                          : "Save Changes"}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn px-4"
+                        onClick={handleCancelFssai}
+                        disabled={savingFssai}
+                        style={{
+                          color: DARK,
+                          backgroundColor: "#f1e8ff",
+                          border: "1px solid #d9c7ff",
+                          borderRadius: "9px",
+                          padding: "11px 20px",
+                          fontWeight: "600",
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </form>

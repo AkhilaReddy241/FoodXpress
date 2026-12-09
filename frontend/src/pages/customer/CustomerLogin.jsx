@@ -420,21 +420,22 @@ function CustomerLogin() {
               }}
             />
 
-            <img
-              src="https://images.unsplash.com/photo-1568901346375-23c9450c58bd?w=500&auto=format&fit=crop&q=85"
-              alt="Delicious burger"
-              className="rounded-4 shadow"
-              style={{
-                position: "absolute",
-                right: "0",
-                bottom: "0",
-                width: "58%",
-                height: "125px",
-                objectFit: "cover",
-                border:
-                  "3px solid rgba(255,255,255,0.4)",
-              }}
-            />
+
+<img
+  src="https://images.unsplash.com/photo-1571091718767-18b5b1457add?w=500&auto=format&fit=crop&q=85"
+  alt="Delicious burger"
+  className="rounded-4 shadow"
+  style={{
+    position: "absolute",
+    right: "0",
+    bottom: "0",
+    width: "58%",
+    height: "125px",
+    objectFit: "cover",
+    border: "3px solid rgba(255,255,255,0.4)",
+  }}
+/>
+
 
             <span
               className="position-absolute fw-bold"

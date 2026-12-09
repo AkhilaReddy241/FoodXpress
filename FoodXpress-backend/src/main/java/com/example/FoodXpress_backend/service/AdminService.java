@@ -86,7 +86,6 @@ public class AdminService {
 
     // =========================
     // ADMIN LOGIN
-    // OTP MUST BE VERIFIED FIRST
     // =========================
 
     @Transactional(readOnly = true)
@@ -124,8 +123,6 @@ public class AdminService {
                     "Invalid email or password.");
         }
 
-        // Consume the verified OTP only after the password is correct.
-        // A failed password attempt does not consume the verified OTP.
         adminLoginOtpService.consumeVerifiedOtp(email);
 
         String token = jwtService.generateAdminToken(
@@ -183,6 +180,89 @@ public class AdminService {
         }
 
         return localFileStorageService.loadFssaiDocument(filename);
+    }
+
+    // =========================
+    // VERIFY FSSAI DOCUMENT
+    // =========================
+
+    @Transactional
+    public AdminRestaurantResponse verifyFssai(Long restaurantId) {
+
+        Restaurant restaurant = getRestaurant(restaurantId);
+
+        String filename = restaurant.getFssaiDocumentFilename();
+
+        if (filename == null || filename.isBlank()) {
+            throw new IllegalArgumentException(
+                    "The restaurant has not uploaded its FSSAI document.");
+        }
+
+        if (!"PENDING".equalsIgnoreCase(
+                restaurant.getFssaiVerificationStatus())) {
+
+            throw new IllegalArgumentException(
+                    "Only pending FSSAI documents can be verified.");
+        }
+
+        restaurant.setFssaiVerificationStatus("VERIFIED");
+        restaurant.setFssaiVerificationReason(null);
+
+        Restaurant savedRestaurant =
+                restaurantRepository.save(restaurant);
+
+        return toRestaurantResponse(savedRestaurant);
+    }
+
+    // =========================
+    // REJECT FSSAI DOCUMENT
+    // =========================
+
+    @Transactional
+    public AdminRestaurantResponse rejectFssai(
+            Long restaurantId,
+            String reason) {
+
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException(
+                    "An FSSAI rejection reason is required.");
+        }
+
+        String rejectionReason = reason.trim();
+
+        if (rejectionReason.length() < 5) {
+            throw new IllegalArgumentException(
+                    "FSSAI rejection reason must contain at least 5 characters.");
+        }
+
+        if (rejectionReason.length() > 1000) {
+            throw new IllegalArgumentException(
+                    "FSSAI rejection reason cannot exceed 1000 characters.");
+        }
+
+        Restaurant restaurant = getRestaurant(restaurantId);
+
+        String filename = restaurant.getFssaiDocumentFilename();
+
+        if (filename == null || filename.isBlank()) {
+            throw new IllegalArgumentException(
+                    "The restaurant has not uploaded its FSSAI document.");
+        }
+
+        if (!"PENDING".equalsIgnoreCase(
+                restaurant.getFssaiVerificationStatus())) {
+
+            throw new IllegalArgumentException(
+                    "Only pending FSSAI documents can be rejected.");
+        }
+
+        restaurant.setFssaiVerificationStatus("REJECTED");
+        restaurant.setFssaiVerificationReason(rejectionReason);
+
+        Restaurant savedRestaurant =
+                restaurantRepository.save(restaurant);
+
+        return toRestaurantResponse(savedRestaurant);
     }
 
     // =========================
@@ -517,7 +597,7 @@ public class AdminService {
     }
 
     // =========================
-    // AUTOMATIC RESTAURANT COMMISSION
+    // CONVERT RESTAURANT RESPONSE
     // =========================
 
     private AdminRestaurantResponse toRestaurantResponse(
@@ -604,30 +684,42 @@ public class AdminService {
                 restaurant.isFreeDelivery(),
                 restaurant.isActive(),
                 approvalStatus,
+
                 owner == null ? null : owner.getId(),
                 owner == null ? null : owner.getRestaurantName(),
                 owner == null ? null : owner.getEmail(),
                 owner == null ? null : owner.getPhone(),
                 owner == null ? null : owner.getAddress(),
+
                 owner == null ? null : owner.getStreet(),
                 owner == null ? null : owner.getCity(),
                 owner == null ? null : owner.getState(),
                 owner == null ? null : owner.getPincode(),
+
                 owner == null ? null : owner.getOpeningTime(),
                 owner == null ? null : owner.getClosingTime(),
                 owner == null ? null : owner.getOpeningHours(),
                 owner != null && owner.isOpen(),
+
+                // FSSAI DETAILS
                 restaurant.getFssaiLicenseNumber(),
                 restaurant.getFssaiValidFrom(),
                 restaurant.getFssaiValidUntil(),
                 restaurant.getFssaiVerificationStatus(),
                 fssaiDocumentUploaded,
                 fssaiDocumentFilename,
+                restaurant.getFssaiVerificationReason(),
+
+                // RESTAURANT APPLICATION REJECTION REASON
                 restaurant.getRejectionReason(),
+
+                // COMMISSION DETAILS
                 category,
                 commissionRate,
                 restaurant.getRegisteredAt(),
                 approved ? restaurant.getCategoryUpdatedAt() : null,
+
+                // AUTOMATIC COMMISSION TRACKING
                 approvedAt,
                 daysSinceApproval,
                 completedOrders,

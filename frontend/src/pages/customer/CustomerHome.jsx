@@ -619,7 +619,7 @@ function CustomerHome() {
               <input
                 type="search"
                 className="form-control border-0 shadow-none customer-home-search-input"
-                placeholder="Search food or restaurants..."
+                placeholder="Search restaurants..."
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 aria-label="Search food or restaurants"
