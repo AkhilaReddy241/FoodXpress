@@ -2246,12 +2246,12 @@ function RestaurantDashboard() {
     display: flex !important;
     flex-wrap: nowrap !important;
     align-items: center !important;
-    gap: 5px !important;
+    gap: 3px !important;
   }
 
   /* Food Xpress brand */
   .restaurant-main-navbar .navbar-brand {
-    font-size: 17px !important;
+    font-size: 20px !important;
     margin-right: 3px !important;
     padding-right: 0 !important;
     white-space: nowrap !important;
@@ -2360,7 +2360,7 @@ function RestaurantDashboard() {
           }
 
           .restaurant-dashboard-responsive nav .navbar-brand {
-            font-size: 19px;
+            font-size: 20px;
           }
 
           .restaurant-dashboard-responsive nav .navbar-toggler {
@@ -2416,7 +2416,7 @@ function RestaurantDashboard() {
             padding: 5px 8px !important;
           }
 
-          .restaurant-dashboard-responsive .card h5 {
+          .restaurant-dashboard-responsive .card h3 {
             font-size: 16px;
           }
 
@@ -2452,7 +2452,7 @@ function RestaurantDashboard() {
   .restaurant-dashboard-responsive nav .container-fluid {
     display: flex !important;
     flex-wrap: nowrap !important;
-    gap: 4px !important;
+    gap: 2px !important;
   }
 
   .restaurant-dashboard-responsive nav .navbar-brand {
@@ -2476,7 +2476,7 @@ function RestaurantDashboard() {
   }
 
   .restaurant-dashboard-responsive nav .navbar-nav .nav-link {
-    font-size: 10px !important;
+    font-size: 20px !important;
     padding: 6px 4px !important;
     white-space: nowrap !important;
   }
@@ -2501,7 +2501,7 @@ function RestaurantDashboard() {
   }
 
   .restaurant-dashboard-responsive nav .navbar-nav .nav-link {
-    font-size: 13px !important;
+    font-size: 16px !important;
     padding: 7px 5px !important;
     white-space: nowrap !important;
   }
@@ -2534,7 +2534,7 @@ function RestaurantDashboard() {
 
   /* Navigation text */
   .restaurant-dashboard-responsive nav .navbar-nav .nav-link {
-    font-size: 13px !important;
+    font-size: 15px !important;
     padding: 7px 5px !important;
     white-space: nowrap !important;
   }
